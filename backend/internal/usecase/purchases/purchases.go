@@ -43,6 +43,10 @@ var (
 	ErrUnknownProduct   = fmt.Errorf("product does not exist: %w", service.ErrValidation)
 	ErrProductInactive  = fmt.Errorf("product is inactive: %w", service.ErrConflict)
 	ErrCompositeProduct = fmt.Errorf("a composite product has no stock of its own: receive its components: %w", service.ErrValidation)
+	// Combos (PR13): se reciben repartidos en sus componentes.
+	ErrComboEmpty     = fmt.Errorf("the combo has no components: %w", service.ErrValidation)
+	ErrComboBatches   = fmt.Errorf("a component of the combo controls batches: receive it on its own line, with its expiry: %w", service.ErrValidation)
+	ErrComboBatchLine = fmt.Errorf("a combo line has no batch or expiry: %w", service.ErrValidation)
 	ErrBatchNotAllowed  = fmt.Errorf("this product does not control batches: leave batch and expiry empty: %w", service.ErrValidation)
 )
 
@@ -130,6 +134,11 @@ func (s *Service) Receive(ctx context.Context, by int64, p *model.Purchase) (*Re
 			return err
 		}
 		saved.Items = make([]*model.PurchaseItem, 0, len(in.Items))
+
+		// Combos (PR13): cada renglón de combo pasa a sus componentes.
+		if in.Items, err = expandCombos(ctx, tx, in.Items); err != nil {
+			return err
+		}
 
 		batches := map[batchKey]int64{}
 		suggestions := map[int64]int{} // producto → posición en res.Suggestions
@@ -354,4 +363,74 @@ func copyPurchase(p *model.Purchase) *model.Purchase {
 		}
 	}
 	return &c
+}
+
+// expandCombos reemplaza cada renglón de un combo por sus componentes
+// (2026-11-28, PR13): la cantidad del combo por la de la receta, y el costo
+// del combo repartido según el costo promedio de cada componente (sin
+// costos, según las cantidades): un atado de 20 a $ 2.000 son 20 sueltos a
+// $ 100. Los demás renglones quedan igual. Un combo sin componentes, con un
+// componente que controla lotes (se recibe aparte, con su vencimiento) o
+// con lote en el renglón, se rechaza.
+func expandCombos(ctx context.Context, tx postgres.DBTX, items []*model.PurchaseItem) ([]*model.PurchaseItem, error) {
+	products := postgres.NewProductStore(tx)
+	out := make([]*model.PurchaseItem, 0, len(items))
+	for i, it := range items {
+		prod, err := products.GetByID(ctx, it.ProductID)
+		if err != nil || prod.SaleType != model.SaleTypeComposite {
+			out = append(out, it) // receiveLine revisa el resto
+			continue
+		}
+		lineErr := func(err error) error { return fmt.Errorf("line %d: %w", i+1, err) }
+		if !prod.IsActive {
+			return nil, lineErr(ErrProductInactive)
+		}
+		if it.BatchNumber != "" || it.ExpiryDate != "" {
+			return nil, lineErr(ErrComboBatchLine)
+		}
+		if err := prod.CheckWholeQuantity(it.Quantity); err != nil {
+			return nil, lineErr(fmt.Errorf("%w: %w", service.ErrValidation, err))
+		}
+		comps, err := postgres.NewProductComponentStore(tx).ListByPack(ctx, prod.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(comps) == 0 {
+			return nil, lineErr(ErrComboEmpty)
+		}
+		weights := make([]decimal.Decimal, len(comps))
+		sum := decimal.Zero
+		for j, c := range comps {
+			comp, err := products.GetByID(ctx, c.ComponentID)
+			if err != nil {
+				return nil, err
+			}
+			if comp.ControlsBatches {
+				return nil, lineErr(ErrComboBatches)
+			}
+			avg := decimal.Zero
+			if cost, err := postgres.NewCostStore(tx).Current(ctx, comp.ID); err == nil {
+				avg = cost.AvgCost
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return nil, err
+			}
+			weights[j] = avg.Mul(c.Quantity)
+			sum = sum.Add(weights[j])
+		}
+		if !sum.IsPositive() { // sin costos: según las cantidades
+			sum = decimal.Zero
+			for j, c := range comps {
+				weights[j] = c.Quantity
+				sum = sum.Add(c.Quantity)
+			}
+		}
+		for j, c := range comps {
+			// Costo por unidad del componente: su parte del costo del combo
+			// dividida por cuántos lleva.
+			unit := it.UnitCost.Mul(weights[j]).Div(sum).Div(c.Quantity).Round(2)
+			out = append(out, &model.PurchaseItem{ProductID: c.ComponentID, Quantity: it.Quantity.Mul(c.Quantity),
+				UnitCost: unit})
+		}
+	}
+	return out, nil
 }

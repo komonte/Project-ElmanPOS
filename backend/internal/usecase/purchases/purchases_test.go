@@ -350,10 +350,10 @@ func TestReceiveErrors(t *testing.T) {
 			return &model.Purchase{SupplierID: f.supplierID,
 				Items: []*model.PurchaseItem{line(f.plain, "1", "1"), line(id, "1", "1")}}
 		}, ErrProductInactive, "line 2: "},
-		{"composite product", func(t *testing.T, f *fixture) *model.Purchase {
+		{"combo without components", func(t *testing.T, f *fixture) *model.Purchase {
 			id := f.newProduct(t, "COMBO TEST PURCHASES", `'COMPOSITE', 'UNIT', FALSE, 30, TRUE`)
 			return &model.Purchase{SupplierID: f.supplierID, Items: []*model.PurchaseItem{line(id, "1", "1")}}
-		}, ErrCompositeProduct, "line 1: "},
+		}, ErrComboEmpty, "line 1: "},
 		{"batch not allowed", func(t *testing.T, f *fixture) *model.Purchase {
 			return &model.Purchase{SupplierID: f.supplierID,
 				Items: []*model.PurchaseItem{batchLine(f.plain, "1", "1", "L-1", "")}}

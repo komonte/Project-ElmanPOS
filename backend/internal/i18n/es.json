@@ -1025,5 +1025,10 @@
   "error.return_reason": "Escribí el motivo de la devolución.",
   "error.return_reason_long": "El motivo puede tener hasta 300 caracteres.",
   "error.return_no_lines": "Escribí cuánto se devuelve de al menos un producto.",
-  "error.return_quantity": "La cantidad a devolver tiene que ser mayor que 0, con hasta 3 decimales."
+  "error.return_quantity": "La cantidad a devolver tiene que ser mayor que 0, con hasta 3 decimales.",
+
+  "picker.combo": "Combo: entra en sus componentes",
+  "error.purchase_combo_empty": "Ese combo no tiene componentes: cargalos en Productos o recibí los sueltos.",
+  "error.purchase_combo_batches": "Un componente de ese combo lleva lotes: recibilo en su propio renglón, con su vencimiento.",
+  "error.purchase_combo_batch_line": "Un combo no lleva lote ni vencimiento: se recibe en sus componentes."
 }

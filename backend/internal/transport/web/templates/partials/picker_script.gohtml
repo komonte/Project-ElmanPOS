@@ -104,7 +104,7 @@
     if (q === '') return;
     const list = input.closest('[data-picker-line]').querySelector('ul[role=listbox]');
     htmx.ajax('GET', '/picker/product-options', {
-      target: list, swap: 'innerHTML', values: { product_q: q },
+      target: list, swap: 'innerHTML', values: { product_q: q, combos: input.dataset.combos || '' },
     }).then(function () {
       const options = list.querySelectorAll('button[data-id]');
       if (options.length === 1) {

@@ -27,6 +27,7 @@
         <input type="search" name="product_q" autocomplete="off" value="{{.ProductQ}}"
                placeholder="{{t "picker.product_search"}}"
                hx-get="/picker/product-options" hx-trigger="input changed delay:250ms"
+               hx-vals='{"combos": "1"}' data-combos="1"
                hx-target="next ul" hx-swap="innerHTML"
                onkeydown="pickerSearchEnter(event, this)"
                oninput="const r = this.closest('[data-purchase-line]'); r.querySelector('[name=product_id]').value = '';"

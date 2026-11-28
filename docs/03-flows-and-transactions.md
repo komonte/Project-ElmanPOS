@@ -68,6 +68,8 @@ Reports (R-XX) are **computed by queries** — nothing is stored. Conventions re
   - Mass import (SEPA ETL): sets `reorder_point`, `margin_percent`, and category defaults in bulk; individual products are tuned later.
   - Deactivating (`is_active = FALSE`) keeps history intact; product disappears from POS search but remains in reports.
 
+- **Stock column** (2026-11-28): the products table (`/products`) shows each product's stock in all stores (`ProductStore.Stock`, one query for the shown rows), in kg for weight products, in red when 0 or less. A combo or an unregistered item shows "—" (no stock of its own). **In startup mode**, a product that never had a stock movement shows "Not counted" instead of 0: 0 there does not mean "none". A product with pending sold-without-stock also shows "Sold without stock: N".
+
 ### F-02: Barcode Management
 
 - **Actor / Role:** Admin or Stock Clerk (permission `catalog`, F-13).
@@ -158,7 +160,7 @@ Reports (R-XX) are **computed by queries** — nothing is stored. Conventions re
 - **DB transaction:** single statements (`usecase/combos`): read the combo and the component, `model.CheckComponent`, then `INSERT ... ON CONFLICT (pack_id, component_id) DO UPDATE SET quantity`; or `DELETE ... WHERE id = $1 AND pack_id = $2`.
 - **Invariants:** `pack_id <> component_id` (`CHECK`); one row per component; components active, not composite, not open-price, whole quantity if by unit (checked on save and again on every sale).
 - **Errors / rollback:** not a combo, nested combo, open-price item, inactive component, the combo itself, bad quantity → 400 with the message in the section (the typed quantity stays). Missing combo → error.
-- **Edge cases:** changing a recipe only affects future sales (each sale keeps what every component gave, `sale_item_components`). A component deactivated later blocks the combo at the register, naming it, until the recipe is fixed. Buying a pack is not expanded yet (PR13): receive the loose units (×20).
+- **Edge cases:** changing a recipe only affects future sales (each sale keeps what every component gave, `sale_item_components`). A component deactivated later blocks the combo at the register, naming it, until the recipe is fixed. Buying a pack expands it to its components (F-06).
 
 ---
 
@@ -171,7 +173,8 @@ Reports (R-XX) are **computed by queries** — nothing is stored. Conventions re
 
 - **Actor / Role:** Stock Clerk (`STOCK_CLERK`) or Admin (permission `stock`, F-13). Setting the prices of an invoice is Admin only (`prices`); a Stock Clerk sees the invoice and its price states without the form. Who received it goes in `received_by`, the `performed_by` of the movements and the `audit_log.user_id`.
 - **Trigger:** Goods arrive with a supplier invoice / remito.
-- **Preconditions:** the supplier exists and is active; each product exists, is active and is not `COMPOSITE`; there is **exactly one active store** (`stores.is_active`), where the stock goes.
+- **Combos (PR13, 2026-11-28):** the line search offers combos ("Combo: goes in as its components", `combos=1`; counts and exits still do not). On receiving, a combo line is replaced by its components (`expandCombos`): quantity × recipe quantity, and the combo cost split by each component's average cost (without costs, by quantity): 2 packs of 20 at $2,000 are 40 loose at $100. A combo without components, with a component that controls batches (receive it on its own line, with its expiry), or with a batch on the line → 400. The saved purchase has the components.
+- **Preconditions:** the supplier exists and is active; each product exists, is active and is not `COMPOSITE` (combos are expanded first, above); there is **exactly one active store** (`stores.is_active`), where the stock goes.
 - **Amounts are without IVA:** `unit_cost` and the typed `total` are net amounts, like every cost (F-04).
 - **Business flow** (Inventory → Purchases, `/purchases`):
   1. Choose the supplier (active ones only), type the voucher number (optional) and the invoice **subtotal without IVA**.
@@ -240,7 +243,7 @@ Reports (R-XX) are **computed by queries** — nothing is stored. Conventions re
 - **Ticket** (`GET /pos/sales/{id}/ticket`, non-fiscal): a standalone 80 mm page without the menu, printed with the browser. "Print receipt" loads it in a hidden iframe and prints it without leaving `/pos`; the same URL reprints. It shows the store's name and address, the register, sale number, date, lines (`0,35 kg × $ 7.000,00/kg` for weight), total, IVA included, payments, "Not a valid invoice", and `VOIDED` when voided (F-08). "Pays with" and the change are not stored: the button passes the cash handed over (`?paid=20000`) and the ticket computes the change against the stored cash payment; a reprint without it shows neither. The page height is measured on load (`size: 80mm auto` is not valid CSS and the browser would fall back to A4/Letter).
 - **DB transaction** (`usecase/sales.Checkout`, one `TxRunner.InTx`). Before it: copy only what the register sends (product, quantity, method, amount, reference: never a price, cost or session) and `Sale.Validate` (at least one line; product set; `quantity > 0` with ≤ 3 decimals; no product twice; at least one payment; valid method; `amount > 0` with 2 decimals; reference ≤ 120 chars; at most one cash payment).
   1. **Session:** `StoreStore.ActiveID` → `CashRegisterStore.Only` → `CashierSessionStore.OpenFor`, then `LockOpen` (`FOR UPDATE`, re-checks `status = 'OPEN'`: it could have closed in between). No register or no open session → `ErrRegisterClosed` (409).
-  2. Read `app_settings.max_sale_weight_kg` (missing → 50).
+  2. Read `app_settings.max_sale_weight_kg` (missing → 50), `startup_mode` and `cash_rounding_multiple` (missing → off).
   3. **Recipes, then lock, then read:** the recipes of the combos in the cart (`ProductComponentStore.ListByPacks`; rows of a product that is no longer `COMPOSITE` are ignored). Then `StockBalanceStore.LockOnHand` for every line product **and every component**, once each, in **ascending `product_id` order** (§6): the product row (`FOR NO KEY UPDATE`) and its balances (`FOR UPDATE`). A missing product → `LineError` (400).
   4. For each line: read the product (inactive → 409); check the quantity by sale type (`ValidateQuantity`: whole for units and combos; ≤ `max_sale_weight_kg` for weight); a combo without components → `ErrComboEmpty` (409); each component is checked again (`model.CheckComponent`: deactivated or turned into a combo after the recipe was saved → `ErrComboComponent`, 409, naming it); current price (none → 409); copy `unit_price` and the category's IVA `tax_rate` (**BR-03**). Each line becomes one or more **draws**: the product itself, or each component with `line quantity × recipe quantity` (kept in `SaleItem.Components`).
   4b. **Stock for the whole cart** (`checkStock`): the draws in cart order take from what each product has (`OnHandAt`), so 1 pack of 20 and 3 loose ones ask 23 of the loose product. Short → 409 with how much was left for that line; for a combo the error also names the component ("PACK: LOOSE CIGARETTE: not enough stock (there is 7)."). Startup mode: the rest goes to that draw's uncovered quantity instead. Every line error is a `*LineError` carrying the product name (and `Component` for a combo).
@@ -251,13 +254,13 @@ Reports (R-XX) are **computed by queries** — nothing is stored. Conventions re
   9. `INSERT INTO stock_movements` (`SALE`, negative, `sale_id`, `store_id`) per draw: one per batch allocation with its `batch_id` and cost, plus one without batch for the uncovered rest. A combo has no movements of its own: its components do.
   10. `stock_balances`: subtract each draw's quantity (minus its uncovered part).
   11. `COMMIT`.
-- **Totals convention:** `unit_price` includes IVA. `subtotal = Σ quantity × unit_price` (each line rounded to cents); `tax_amount = Σ line_total × rate/(100+rate)`, summed unrounded and rounded once (the IVA inside, not added); `total = subtotal − discount_amount` (no discounts yet).
+- **Totals convention:** `unit_price` includes IVA. `subtotal = Σ quantity × unit_price` (each line rounded to cents); `tax_amount = Σ line_total × rate/(100+rate)`, summed unrounded and rounded once (the IVA inside, not added); `total = subtotal − discount_amount`, where the only discount is the cash rounding (below).
 - **Decisions:**
   - **One store, one register.** The sale uses the only register of the only active store; with two, the screen will have to say which (and these checks fail until then, on purpose).
   - **No stock, no sale.** The whole sale is rejected; initial stock is loaded with a count (F-09) first.
   - **No price, no line**; inactive products are not sold.
-  - **Combos** (2026-11-28, migration `0023`): the line is the combo, with its own price and its category's IVA; the stock comes out of its components. A combo has no stock of its own. Buying a combo is not done yet: receive the loose units by hand.
-  - **No discounts** (`discount_amount = 0`).
+  - **Combos** (2026-11-28, migration `0023`): the line is the combo, with its own price and its category's IVA; the stock comes out of its components. A combo has no stock of its own. Buying a combo expands it to its components (F-06).
+  - **No discounts** except the **cash rounding** (2026-11-28, migration `0024`, `model.Sale.SettlePayments`): the non-cash payments apply first; what is left for cash is rounded **down** to `cash_rounding_multiple` (100: $12,345 → $12,300; with a $5,000 debit, the cash $7,345 → $7,300). The difference is `discount_amount`, the total drops by it, and the IVA inside (`tax_amount`) is prorated on the total. Card, transfer and QR are never rounded; without a cash payment nothing is rounded; a cash part smaller than the multiple is charged exactly (an $80 candy is not free). The expected cash of the close (F-12) needs nothing new: the cash payment is already the rounded amount. On screen, the total box adds "In cash: $12,300" when it differs, the Cash button prefills the rounded amount, the payment box shows "Rounding −$45" and the change is against the rounded total; the ticket shows the subtotal and "Cash rounding −$45". The margin report (R-07) still works per line, so it does not subtract the rounding: R-09 shows it.
   - **Change is not stored** (MVP): `payments.amount` for cash is what applies to the sale.
   - **Sale number per register**, continuing across sessions, never repeated.
   - Ticket is **non-fiscal** (no AFIP, §7).
@@ -323,6 +326,17 @@ Reports (R-XX) are **computed by queries** — nothing is stored. Conventions re
   - Void while the register is being closed → the void waits for the close or the close waits for the void (both lock the session first); in either order the cash audit is consistent.
   - Partial returns (refund a single line) → **deferred** (§7). v1 is all-or-nothing void.
 
+
+### F-08b: Returns (devoluciones)
+
+- **Actor / Role:** Admin only (permission `returns`; it takes money out of the register). Audited (`audit_log`, table `sale_returns`).
+- **Trigger:** a customer brings back part or all of a sale, from any day (a void, F-08, is only for the open session and the whole sale).
+- **Decisions (2026-11-28, with the store):** always from a sale (found by its number, on the ticket); only what was sold, at its price, never more than sold minus already returned. Per line the goods go **back to the shelf** (a `RETURN` movement with the original `sale_id`, at the line cost, no batch; a combo gives back its components from `sale_item_components`; an unregistered item has no stock) or are **shrinkage** (broken, expired: no movement, the goods never come back). The money goes back by **any method**, not only how it was paid, split if needed, adding up exactly to the return total; it comes out of the open session (its close expects less of that method). `ACCOUNT` lowers the debt of the sale's customer, only for a sale with a customer and up to the debt.
+- **Amount:** per line `quantity × unit_price × total / subtotal` (prorates the cash rounding), rounded to cents; the sum never exceeds what is left of the sale's total.
+- **Flow** (`/returns`): type the sale number → the sale with each line's sold and returnable quantity → quantity to return and "Back to the shelf" (ticked) per line → the total to give back (computed on screen, again on the server) → one or more methods with amounts → reason (required, ≤ 300) → confirm. The result says what to give back by method.
+- **DB** (`usecase/sales.Return`, migration `0028`, one transaction): lock the open session, `SaleStore.Lock` the sale (voided → 409), read what was already returned, validate, lock the products that go back in id order, insert `RETURN` movements and add to `stock_balances`, insert `sale_returns`, `sale_return_items`, `sale_return_payments` and `audit_log`.
+- **Effects:** `SaleStore.PaidByMethod` subtracts the session's return payments (expected at the close); `CustomerStore.Debts` subtracts `ACCOUNT` returns, and the customer's account lists them. A sale with returns can no longer be voided (`ErrSaleHasReturns`).
+- **Not yet:** the sales and margin reports (R-06, R-07) do not subtract returns.
 ### F-09: Stock Count & Merma
 
 Also the **initial inventory**: the stock already on the shelves when the system starts is not loaded as a purchase, it is counted.
@@ -418,6 +432,7 @@ Also the **initial inventory**: the stock already on the shelves when the system
   4. Continue with F-07 (atomic processing).
 - **DB transaction:** identical to F-07; `quantity` is `NUMERIC(12,3)`.
 - **Invariants:** `quantity > 0`; unit_price used is the per-kg price (never the per-unit one).
+- **By amount** (2026-11-28, register only): a weight line has a "$" button (or the `$` key in the kg field) to type money instead of kg ("$ 1,000 of cheese"). The page converts it to kg rounded to the nearest gram (`round(amount × 1000 / price per kg)` grams) and sends kg as always; the line shows "= 0.098 kg" and the real total (0.098 × $10,200 = $999.60), which can differ from the typed amount by a few pesos either way (decided with the store). The server does not change.
 - **Errors / rollback:** `0` / negative weight or more than 3 decimals → 400. A weight above `app_settings.max_sale_weight_kg` (default `50`, migration `0017`; missing key → 50) is rejected as a typing mistake (3000 instead of 3.000) → 400; the ceiling changes without a new build.
 - **Edge cases:** Phase 2 — scale-printed GS1 variable-measure barcode (prefix `2`) decoded into weight/price on scan; v1 is manual entry only.
 
@@ -512,13 +527,15 @@ Also the **initial inventory**: the stock already on the shelves when the system
   | Catalog: products, codes, categories, brands, suppliers (F-01, F-02) | ✓ | ✗ | ✓ |
   | Price/cost changes, taxes (F-03, F-04) | ✓ | ✗ | ✗ |
   | Combo components (F-05) | ✓ | ✗ | ✗ (sees them) |
+  | Customers page, debtors report (F-14) | ✓ | ✗ | ✗ |
+  | Sell on account, collect a debt (F-07, F-14) | ✓ | ✓ | ✗ |
   | Void (F-08) | ✓ | ✗ | ✗ |
   | JSON API (`/api/`) | ✓ | ✗ | ✗ |
-  | Sales and cash & margin reports (R-06, R-07) | ✓ | ✗ (sees each close summary, F-12) | ✗ |
+  | Sales, cash & margin and cash rounding reports (R-06, R-07, R-09) | ✓ | ✗ (sees each close summary, F-12) | ✗ |
   | Restock and expiring reports (R-01, R-02) | ✓ | ✗ | ✓ |
   | Other stock reports (R-03, R-04, R-05; pending) | ✓ | ✗ | ? |
   | User management | ✓ | ✗ | ✗ |
-- **Permissions, not roles** (`model/permission.go`): routes, menu and buttons ask for a permission ("can void?"), never for a role. One table maps each role to its permissions: `sell`, `cash` (cashier and admin); `stock`, `catalog` (stock clerk and admin); `cash_setup`, `void`, `prices`, `api`, `users`, `reports`, `settings`, `combos` (admin only). An unknown role or an inactive user has none.
+- **Permissions, not roles** (`model/permission.go`): routes, menu and buttons ask for a permission ("can void?"), never for a role. One table maps each role to its permissions: `sell`, `cash` (cashier and admin); `stock`, `catalog` (stock clerk and admin); `cash_setup`, `void`, `prices`, `api`, `users`, `reports`, `settings`, `combos`, `customers` (admin only). An unknown role or an inactive user has none.
 - **Every route declares its permission** (`cmd/api/routes.go`): one table with the pattern, the permission and the handler; `public` (`/login`, the language) and `loggedIn` (start page, logout) are explicit too. The server does not start (`panic`) if a route has no known permission, and a test fails if a `WebHandler` handler is missing from the table, so a new route cannot be left open by mistake. The whole API sits behind `api`. Tests try every route with every role, plus the matrix written by hand.
 - **Without the permission** (`transport.Guard.Require`, after `AuthMiddleware`): a page → 403 "No permission" with the role's menu, "Your user is Cashier and cannot open this page." and "Back" to the role's start; htmx → 403 with the message as text (the toast shows it); API → 403 `{"error": "forbidden"}`. The server log records who, which permission and which path; `audit_log` does not (noise).
 - **Menu and buttons by role:** the menu, the start page and the buttons show only what the role can use: a cashier sees Sell, Start and Cash, without "Void"; a stock clerk sees the catalog (without taxes) and inventory, and the product's price and cost without their forms. Hiding is comfort: the server rejects anyway.
@@ -528,6 +545,18 @@ Also the **initial inventory**: the stock already on the shelves when the system
 - **Invariants:** passwords stored only as bcrypt hashes, never logged or audited; tokens stored only as SHA-256; deactivated users cannot authenticate and their sessions stop working; every check is server-side (**NFR-02**).
 - **Errors:** wrong credentials → 401 and the generic message; locked → 401 and "wait"; database down → 500.
 - **Edge cases:** session expired (12 h) → back to the login, then to the page; two browsers → two independent sessions; logging out in one does not close the other (a password change closes all).
+
+---
+
+### F-14: Customers (selling on account, "fiado")
+
+- **Actor / Role:** the page (`/customers`: list, search, create, edit, deactivate, reactivate) is Admin only (permission `customers`). The register (permission `sell`) can create a customer with just the name while selling on account.
+- **Data:** name required (2–120, inner spaces collapsed), unique ignoring case; phone (≤ 40) and note (≤ 300) optional. No credit limit. Never deleted: deactivated (not offered at the register; the debt stays).
+- **DB:** single statements in a transaction with their `audit_log` row (`usecase/customers`). A repeated name → 409 "There is already a customer with that name" (`uq_customers_name_lower`).
+- **Selling on account** (F-07, migration `0026`): "On account" is one more payment button (`ACCOUNT`, at most one per sale). Adding it opens "Who is it charged to?": search active customers by name or phone (`GET /pos/customers?q=`, permission `sell`), each with what they already owe; "+ New customer «typed»" creates one with just the name (`POST /pos/customers`) and picks it. Without a customer the sale cannot be charged (`ErrSaleNeedsCustomer`, 400); an inactive or missing one → `ErrCustomerUnavailable` (409). It combines with other methods (cash + on account); the cash rounding applies only to the cash part. The result says "Charged to X's account", the ticket shows the customer, and the register's list shows it next to the payments. Voiding says how much less debt there is. The close (F-12) does not ask for it and the expected cash never counts it; the sales report (R-06) shows it as one more method.
+- **Collecting a debt** (migration `0027`, `/pos/collect`, permission `sell`; "Collect a debt" link on the sell page): search the customer (links with what they owe), see the debt, choose a drawer method (never on account), the amount comes prefilled with the whole debt. `usecase/customers.Collect`, one transaction: lock the open session (`sales.LockOpenSession`; closed → 409), lock the customer (`FOR UPDATE`), read the debt (none → 409 `ErrNoDebt`), more than the debt → by card/transfer/QR 400 `ErrOverDebt`, in cash the extra is change (not stored); insert `customer_payments` and `audit_log`. The result says what was collected, the change and what is still owed. At the close, the payment adds to the expected amount of its method in that session.
+- **Debtors** (`/reports/debtors`, permission `customers`, admin only; menu "Debtors" under Cash): customers who owe (active or not), largest debt first, with phone, last sale on account and last payment ("never paid"), and the total owed. "See account" (`/customers/{id}/account`) lists what was sold on account (sale number) and each payment, oldest first, with the running balance.
+- **Not yet:** voiding a debt payment (a mistake is not undone in v1).
 
 ---
 
@@ -552,6 +581,10 @@ Also the **initial inventory**: the stock already on the shelves when the system
 - **Semantics** (`/reports/unstocked`, `ReportStore.Unstocked`, permission `stock`): products with pending `sale_items.uncovered_quantity` (see F-07, startup mode): sale `COMPLETED` and no `CONFIRMED` count whose `stock_count_items` row for the product was created after the sale.
 - **Output:** product, total sold without stock, in how many sales, last sale and today's stock; the ones with more sales first (they move the most: count them first). "Go count" opens the stock count; "Print" for counting with the list in hand. The dashboard shows the startup mode and how many products are pending.
 - **Purchases (F-06):** a purchase never covers what was sold without stock: it goes in whole, with its batch, cost and expiry. What is unknown is how much of the old goods is left, so a received purchase with such products shows "Before shelving: count what was already there" with each product and how much was sold without stock, and the line search marks them ("Sold without stock: 3"). Counting the old goods first keeps them apart from the new ones; counting later also works (the count measures the total), but the shelf is harder to tell apart.
+
+### R-09: Cash rounding (monthly)
+- **Semantics** (`/reports/rounding`, `ReportStore.CashRoundingByBucket`, permission `reports`): for the current month and the 11 before it (store time zone, every month even if empty), the `COMPLETED` sales with `discount_amount > 0`, the sum of `discount_amount`, and the sales with a cash payment. Voided sales do not count.
+- **Output:** the total rounded and the number of rounded sales in the 12 months, then one row per month (newest first) with sales with cash, rounded and amount; and today's multiple (or "not rounded"), which is changed in Settings.
 
 ### R-03: Top Products / ABC
 - **Semantics:** aggregate `sale_items` by `product_id` for a period: units, revenue, margin (via `unit_cost` snapshots).

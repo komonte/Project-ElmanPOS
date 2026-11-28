@@ -37,7 +37,9 @@ var (
 // (IsCode), también agregárselo a un producto que ya existe.
 func (h *WebHandler) PickerProductOptions(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.FormValue("product_q"))
-	products, err := h.stockProducts(r.Context(), query)
+	// combos=1: el renglón de una compra, que recibe un combo repartido en
+	// sus componentes (PR13). Conteos y salidas no los ofrecen.
+	products, err := h.stockProducts(r.Context(), query, r.FormValue("combos") == "1")
 	if err != nil {
 		h.actionError(w, r, err)
 		return
@@ -49,15 +51,15 @@ func (h *WebHandler) PickerProductOptions(w http.ResponseWriter, r *http.Request
 }
 
 // stockProducts busca productos con stock propio: activos (lo hace
-// SearchByName) y que no sean combos.
-func (h *WebHandler) stockProducts(ctx context.Context, query string) ([]*model.Product, error) {
+// SearchByName) y que no sean combos, salvo con combos (una compra).
+func (h *WebHandler) stockProducts(ctx context.Context, query string, combos bool) ([]*model.Product, error) {
 	found, err := h.productSvc.SearchByName(ctx, query)
 	if err != nil {
 		return nil, err
 	}
 	products := make([]*model.Product, 0, len(found))
 	for _, p := range found {
-		if p.SaleType != model.SaleTypeComposite {
+		if combos || p.SaleType != model.SaleTypeComposite {
 			products = append(products, p)
 		}
 	}
@@ -159,7 +161,7 @@ func (h *WebHandler) PickerAssignCodeForm(w http.ResponseWriter, r *http.Request
 // buscador del renglón.
 func (h *WebHandler) PickerAssignCodeOptions(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.FormValue("q"))
-	products, err := h.stockProducts(r.Context(), query)
+	products, err := h.stockProducts(r.Context(), query, false)
 	if err != nil {
 		h.actionError(w, r, err)
 		return

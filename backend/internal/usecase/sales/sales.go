@@ -24,8 +24,11 @@
 //   - De un producto con lotes, sale de los lotes en orden FIFO; lo que los
 //     lotes no cubren sale sin lote. Cada lote a su costo y sin lote al costo
 //     promedio vigente. El promedio no cambia.
-//   - Sin descuentos. Los pagos tienen que cubrir el total; solo el efectivo
-//     puede pasarse (el vuelto no se guarda).
+//   - El único descuento es el redondeo en efectivo (2026-11-28, migración
+//     0024): la parte en efectivo baja al múltiplo de cash_rounding_multiple
+//     y la diferencia queda en discount_amount (model.Sale.SettlePayments).
+//     Los pagos tienen que cubrir el total; solo el efectivo puede pasarse
+//     (el vuelto no se guarda).
 //   - Número de venta por caja, sin repetirse entre sesiones.
 //   - Combos (2026-11-28, migración 0023): el renglón es el combo, con su
 //     precio y el IVA de su categoría; el stock sale de sus componentes (la
@@ -35,6 +38,11 @@
 //     y los combos se suma por producto: 1 atado de 20 y 3 sueltos piden 23
 //     sueltos. En modo arranque, lo que falta de un componente queda en su
 //     Uncovered. Anular no cambia: devuelve cada movimiento de la venta.
+//   - Fiado (2026-11-28, migración 0026): un pago ACCOUNT (cuenta
+//     corriente) deja esa parte debida por el cliente de la venta, que
+//     tiene que existir y estar activo. Es un medio más: se puede combinar
+//     con efectivo (el redondeo es solo del efectivo). No es plata en la
+//     caja: el cierre no lo cuenta.
 //   - by es el usuario que cobra (F-13): queda en sales.created_by y en el
 //     performed_by de los movimientos.
 //
@@ -64,6 +72,10 @@ const MaxWeightKey = "max_sale_weight_kg"
 // está, es como si estuviera apagado.
 const StartupModeKey = "startup_mode"
 
+// CashRoundingKey es el múltiplo del redondeo en efectivo (migración 0024).
+// Si no está, no se redondea.
+const CashRoundingKey = "cash_rounding_multiple"
+
 // defaultMaxWeight se usa si el ajuste no está (alguien lo borró).
 var defaultMaxWeight = decimal.NewFromInt(50)
 
@@ -79,6 +91,9 @@ var (
 	ErrComboComponent = fmt.Errorf("a component of the combo cannot be sold: %w", service.ErrConflict)
 	ErrNoPrice        = fmt.Errorf("product has no price: %w", service.ErrConflict)
 	ErrNotEnoughStock = fmt.Errorf("not enough stock: %w", service.ErrConflict)
+	// ErrCustomerUnavailable: el cliente de una venta fiada no existe o
+	// está desactivado.
+	ErrCustomerUnavailable = fmt.Errorf("the customer does not exist or is inactive: %w", service.ErrConflict)
 	// ErrOpenPriceMissing: un artículo sin registrar sin precio escrito.
 	ErrOpenPriceMissing = fmt.Errorf("write the price of the unregistered item: %w", service.ErrValidation)
 )
@@ -156,6 +171,17 @@ func (s *Service) Checkout(ctx context.Context, by int64, in *model.Sale) (*mode
 			return err
 		}
 		sale.CashierSessionID, sale.RegisterName = sess.ID, sess.RegisterName
+		// Fiado: el cliente tiene que existir y estar activo.
+		if sale.CustomerID != nil {
+			c, err := postgres.NewCustomerStore(tx).GetByID(ctx, *sale.CustomerID)
+			if errors.Is(err, store.ErrNotFound) || (err == nil && !c.IsActive) {
+				return ErrCustomerUnavailable
+			}
+			if err != nil {
+				return err
+			}
+			sale.CustomerName = c.Name
+		}
 
 		maxWeight, err := postgres.NewSettingStore(tx).Decimal(ctx, MaxWeightKey)
 		if errors.Is(err, store.ErrNotFound) {
@@ -164,6 +190,10 @@ func (s *Service) Checkout(ctx context.Context, by int64, in *model.Sale) (*mode
 			return err
 		}
 		startup, err := StartupMode(ctx, tx)
+		if err != nil {
+			return err
+		}
+		roundTo, err := CashRounding(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -217,7 +247,7 @@ func (s *Service) Checkout(ctx context.Context, by int64, in *model.Sale) (*mode
 		if err := sale.ComputeTotals(); err != nil {
 			return lineOrValidation(sale, err)
 		}
-		if err := sale.SettlePayments(); err != nil {
+		if err := sale.SettlePayments(roundTo); err != nil {
 			return fmt.Errorf("%w: %w", service.ErrValidation, err)
 		}
 
@@ -280,7 +310,7 @@ func (s *Service) Checkout(ctx context.Context, by int64, in *model.Sale) (*mode
 // copyInput copia de in solo lo que manda la caja: así nada que venga de
 // afuera (un precio, un costo, otra sesión) llega a la DB.
 func copyInput(in *model.Sale) *model.Sale {
-	out := &model.Sale{}
+	out := &model.Sale{CustomerID: in.CustomerID}
 	for _, it := range in.Items {
 		if it == nil {
 			out.Items = append(out.Items, nil)
@@ -306,6 +336,17 @@ func copyInput(in *model.Sale) *model.Sale {
 		out.Payments = append(out.Payments, &model.Payment{Method: p.Method, Amount: p.Amount, Reference: p.Reference})
 	}
 	return out
+}
+
+// LockOpenSession traba la sesión abierta de la única caja del local activo
+// y devuelve su id, para otros casos de uso que meten plata en la caja (el
+// cobro de una deuda de fiado). ErrRegisterClosed si no hay.
+func LockOpenSession(ctx context.Context, tx postgres.DBTX) (int64, error) {
+	_, sess, err := lockSession(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	return sess.ID, nil
 }
 
 // lockSession busca la sesión abierta de la única caja del local activo y la
@@ -346,6 +387,16 @@ func StartupMode(ctx context.Context, db postgres.DBTX) (bool, error) {
 		return false, nil
 	}
 	return on, err
+}
+
+// CashRounding es el múltiplo al que se redondea para abajo la parte en
+// efectivo (0: no se redondea). Sin el ajuste, 0.
+func CashRounding(ctx context.Context, db postgres.DBTX) (decimal.Decimal, error) {
+	m, err := postgres.NewSettingStore(db).Decimal(ctx, CashRoundingKey)
+	if errors.Is(err, store.ErrNotFound) {
+		return decimal.Zero, nil
+	}
+	return m, err
 }
 
 // priceLine revisa un renglón (producto vendible, cantidad) y le pone

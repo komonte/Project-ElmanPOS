@@ -418,8 +418,8 @@ Index `(item_id)`. Removing an item's last entry deletes the item (the product i
 | status | sale_status | NOT NULL DEFAULT 'COMPLETED' | |
 | subtotal | NUMERIC(12,2) | NOT NULL, CHECK (>= 0) | `Σ quantity × unit_price`, each line rounded to cents. **IVA included.** |
 | tax_amount | NUMERIC(12,2) | NOT NULL, CHECK (>= 0) | The IVA already **inside** `subtotal` (`Σ line_total × rate / (100 + rate)`, summed unrounded and rounded once). Informative: it is not added to the total. |
-| discount_amount | NUMERIC(12,2) | NOT NULL DEFAULT 0, CHECK (>= 0) | |
-| total | NUMERIC(12,2) | NOT NULL, CHECK (> 0) | `subtotal − discount_amount` (prices include IVA; no discounts yet, so `total = subtotal`). |
+| discount_amount | NUMERIC(12,2) | NOT NULL DEFAULT 0, CHECK (>= 0) | The cash rounding (migration `0024`): what the cash part lost by rounding down to `cash_rounding_multiple`. The only discount. |
+| total | NUMERIC(12,2) | NOT NULL, CHECK (> 0) | `subtotal − discount_amount` (prices include IVA). What was charged: payments add up to it. |
 | created_at | TIMESTAMPTZ | NOT NULL DEFAULT now() | |
 | updated_at | TIMESTAMPTZ | NOT NULL DEFAULT now() | |
 | voided_at | TIMESTAMPTZ | NULL | When the sale was voided (F-08, migration `0018`). |
@@ -592,6 +592,7 @@ Keys in use:
 | `expiry_warning_days` | days, e.g. `30` | seed | R-02: how far ahead the expiring report looks by default. Missing or not a whole number from 1 to 366 → 30. |
 | `currency` | `"ARS"` | seed | nothing yet |
 | `startup_mode` | boolean, `false` | migration `0021` | Startup mode: a sale may sell more than the system stock; the rest goes to `sale_items.uncovered_quantity` and the "Sold without stock" list. Changed by the admin in Administration → Settings (audited). Missing key → off. |
+| `cash_rounding_multiple` | number, `100` | migration `0024` | Cash rounding: the cash part of a sale is rounded **down** to this multiple ($12,345 → $12,300) and the difference goes to `sales.discount_amount`. One of 0 (off), 10, 50, 100, 500, 1000 (`model.CashRoundingMultiples`). A cash part smaller than the multiple is not rounded. Changed by the admin in Administration → Settings (audited). Missing key → off. |
 | `max_sale_weight_kg` | kg, `50` | migration `0017` (not the seed: a database with the real catalog needs it too) | F-10: a heavier sale line is rejected as a typing mistake. Missing key → 50. |
 
 ### 4.26 `stock_adjustments` — known exits
@@ -626,6 +627,45 @@ One row per login (F-13, migration `0019`). The browser keeps a random token (32
 > **Deleting a row is logging out:** the next request with that cookie is rejected. That is why the sessions live here and not in a signed token (a JWT stays valid until it expires). Logout deletes one row, a password change deletes all the user's rows, and a session of an inactive user is not valid (`UserSessionStore.Valid` checks `expires_at > now()` and `users.is_active`). Each login also deletes the expired rows of every user (`DeleteExpired`).
 
 ---
+
+### 4.28 `customers` — selling on account (migration `0025`)
+
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| id | BIGSERIAL | PK | |
+| name | VARCHAR(120) | NOT NULL, CHECK (not blank) | The only required field. Unique ignoring case and end spaces (`uq_customers_name_lower` on `lower(btrim(name))`): the register does not open a second account for the same person. |
+| phone | VARCHAR(40) | NULL | |
+| notes | VARCHAR(300) | NULL | |
+| is_active | BOOLEAN | NOT NULL DEFAULT TRUE | An inactive customer is not offered at the register; the debt stays. Never deleted. |
+| created_by | BIGINT | FK → users.id, NULL | Who created it. |
+| created_at / updated_at | TIMESTAMPTZ | NOT NULL DEFAULT now() | `updated_at` by trigger. |
+
+> No credit limit (decided 2026-11-28). Creating, editing and (de)activating are audited (`audit_log`, table `customers`).
+
+**Selling on account** (migration `0026`): `payment_method` gets `ACCOUNT` ("Cuenta corriente") and `sales.customer_id` (FK → customers, NULL; partial index). A sale with an `ACCOUNT` payment names its customer (checked by the app, `model.Sale.Validate`; at most one `ACCOUNT` payment); without one it has no customer. The **debt is not stored**: it is the sum of the `ACCOUNT` payments of the customer's `COMPLETED` sales (`CustomerStore.Debts`), so a void takes it off by itself. `ACCOUNT` is not in `model.PaymentMethods` (the drawer methods of the blind close): `cash_audits` never has it and it is never expected cash; `model.SaleMethods` adds it for charging and the sales report. The down migration drops the column; the enum value stays (Postgres cannot drop one).
+
+### 4.29 `customer_payments` — collecting a debt (migration `0027`)
+
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| id | BIGSERIAL | PK | |
+| customer_id | BIGINT | FK → customers.id, NOT NULL | Who paid. |
+| cashier_session_id | BIGINT | FK → cashier_sessions.id, NOT NULL | The open session it went into. |
+| method | payment_method | NOT NULL, CHECK (<> 'ACCOUNT') | A drawer method. |
+| amount | NUMERIC(12,2) | NOT NULL, CHECK (> 0) | What was applied to the debt (cash change is not stored). |
+| reference | VARCHAR(120) | NULL | |
+| created_by | BIGINT | FK → users.id, NOT NULL | Who collected. |
+| created_at | TIMESTAMPTZ | NOT NULL DEFAULT now() | |
+
+Indexes: `(customer_id, created_at)`, `(cashier_session_id)`. Rows are only appended (no void yet).
+> The **debt** of a customer = `ACCOUNT` payments of their `COMPLETED` sales − these payments (`CustomerStore.Debts`). A payment never exceeds the debt (checked with the customer row locked). `SaleStore.PaidByMethod` adds the session's payments to the expected amount of their method at the close (F-12).
+
+### 4.30 `sale_returns`, `sale_return_items`, `sale_return_payments` — returns (migration `0028`)
+
+- `sale_returns`: `sale_id` (FK), `cashier_session_id` (FK, the open session the money came out of), `reason` (VARCHAR(300), not blank), `total` (> 0), `created_by`, `created_at`.
+- `sale_return_items`: `return_id`, `sale_item_id` (FK), `quantity` (> 0), `amount` (≥ 0), `restock` (back to the shelf, or shrinkage); UNIQUE `(return_id, sale_item_id)`.
+- `sale_return_payments`: `return_id`, `method` (any `payment_method`), `amount` (> 0), `reference`.
+> Goods back to the shelf are `RETURN` stock movements with the original `sale_id`. Rows are only appended. Detail in `03-flows-and-transactions.md` F-08b.
 
 ## 5. Index Summary
 
@@ -694,7 +734,7 @@ One row per login (F-13, migration `0019`). The browser keeps a random token (32
 - Pack is a `COMPOSITE` product with `product_components` rows.
 - Selling a pack decrements component stock (one `stock_movements` per component, and per batch if it controls batches); the line keeps what each component gave in `sale_item_components` (§4.17b).
 - Pack carries its own `product_codes` entry: the pack's own barcode (a pack of cigarettes has an EAN) or an `INTERNAL` one for a store-printed label.
-- Buying a pack (expanding to its components) is not done yet: receive the loose units (×20) by hand.
+- Buying a pack expands it to its components at reception (F-06): `purchase_items` holds the components.
 
 ### 7.3 Stock count & merma (friction-free reconciliation)
 1. **Paper capture (offline):** known exits — family consumption, breakage, spoilage — noted as they happen.

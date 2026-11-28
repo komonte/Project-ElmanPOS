@@ -45,6 +45,8 @@ func webRoutes(h *web.WebHandler) []route {
 		reports   = model.PermReports
 		settings  = model.PermSettings
 		combos    = model.PermCombos
+		customers = model.PermCustomers
+		returns   = model.PermReturns
 	)
 	return []route{
 		{"GET /{$}", loggedIn, h.Index},
@@ -144,6 +146,13 @@ func webRoutes(h *web.WebHandler) []route {
 		{"GET /pos", sell, h.PosPage},
 		{"GET /pos/search", sell, h.PosSearch},
 		{"POST /pos/checkout", sell, h.PosCheckout},
+		{"GET /pos/customers", sell, h.PosCustomers},
+		{"POST /pos/customers", sell, h.PosCustomersCreate},
+		{"GET /returns", returns, h.ReturnsPage},
+		{"POST /returns", returns, h.ReturnsCreate},
+		{"GET /pos/collect", sell, h.PosCollectPage},
+		{"GET /pos/collect/customers", sell, h.PosCollectCustomers},
+		{"POST /pos/collect", sell, h.PosCollect},
 		{"GET /pos/sales/{id}/ticket", sell, h.PosTicket},
 		{"GET /cash", cash, h.CashPage},
 		{"POST /cash/register", cashSetup, h.CashCreateRegister},
@@ -153,6 +162,17 @@ func webRoutes(h *web.WebHandler) []route {
 		{"GET /cash/sessions/{id}", cash, h.CashSession},
 
 		// Usuarios y contraseñas: solo el admin.
+		// Clientes (fiado): la página es del admin.
+		{"GET /customers", customers, h.CustomersList},
+		{"GET /customers/new", customers, h.CustomersNewForm},
+		{"POST /customers/new", customers, h.CustomersCreate},
+		{"GET /customers/{id}/edit", customers, h.CustomersEditForm},
+		{"POST /customers/{id}/edit", customers, h.CustomersUpdate},
+		{"PATCH /customers/{id}/deactivate", customers, h.CustomersDeactivate},
+		{"PATCH /customers/{id}/reactivate", customers, h.CustomersReactivate},
+		{"GET /customers/{id}/account", customers, h.CustomerAccount},
+		{"GET /reports/debtors", customers, h.ReportsDebtors},
+
 		{"GET /users", users, h.UsersList},
 		{"GET /users/new", users, h.UsersNewForm},
 		{"POST /users/new", users, h.UsersCreate},
@@ -166,6 +186,7 @@ func webRoutes(h *web.WebHandler) []route {
 		// Reportes de ventas, caja y margen: solo el admin.
 		{"GET /reports/sales", reports, h.ReportsSales},
 		{"GET /reports/cash", reports, h.ReportsCash},
+		{"GET /reports/rounding", reports, h.ReportsRounding},
 		// Reposición y vencimientos: el admin y el repositor.
 		{"GET /reports/restock", stock, h.ReportsRestock},
 		{"GET /reports/expiring", stock, h.ReportsExpiring},
@@ -176,6 +197,7 @@ func webRoutes(h *web.WebHandler) []route {
 		// Configuración del negocio (modo arranque): solo el admin.
 		{"GET /settings", settings, h.SettingsPage},
 		{"POST /settings/startup-mode", settings, h.SettingsStartupMode},
+		{"POST /settings/cash-rounding", settings, h.SettingsCashRounding},
 	}
 }
 

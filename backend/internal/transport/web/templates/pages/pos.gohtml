@@ -10,7 +10,8 @@
 <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
   <h1 class="shelf-title text-5xl">{{t "pos.title"}}</h1>
   {{with .State}}{{with .Session}}
-  <p class="text-muted">{{printf (t "pos.register_open") $.State.Register.Name}}</p>
+  <p class="text-muted">{{printf (t "pos.register_open") $.State.Register.Name}}
+    · <a href="/pos/collect" id="pos-collect-link" class="font-bold text-ink underline underline-offset-4">{{t "collect.link"}}</a></p>
   {{end}}{{end}}
 </header>
 
@@ -65,6 +66,9 @@
       <p class="text-sm uppercase tracking-wide text-white/75">{{t "pos.total"}}</p>
       <p id="pos-total" class="font-display font-bold text-6xl leading-none tabular text-tag" aria-live="polite">$ 0,00</p>
       <p id="pos-count" class="mt-1 text-sm text-white/75"></p>
+      {{/* Redondeo en efectivo (0024): lo que se cobra si el resto va en
+           efectivo. Solo aparece si cambia algo. */}}
+      <p id="pos-cash-total" class="mt-2 text-xl font-bold text-white" hidden></p>
     </div>
 
     <section class="p-4 border-2 border-line rounded-md bg-surface space-y-3" aria-labelledby="pos-pay-title">
@@ -76,7 +80,27 @@
         {{end}}
       </div>
       <div id="pos-payments" class="space-y-2"></div>
+      {{/* Fiado: con un pago a cuenta corriente hay que elegir el cliente
+           (o darlo de alta con el nombre). Sin cliente no se cobra. */}}
+      <div id="pos-customer-box" class="p-2 border-2 border-tag rounded-md space-y-2" hidden>
+        <input type="hidden" name="customer_id" id="pos-customer-id" form="pos-form">
+        <div id="pos-customer-chosen" class="flex flex-wrap items-center justify-between gap-2" hidden>
+          <p><span class="text-sm text-muted">{{t "pos.customer"}}:</span> <span class="font-bold" data-name></span>
+            <span class="block text-sm text-danger font-bold" data-debt></span></p>
+          <button type="button" onclick="posClearCustomer()" class="btn-secondary px-2 py-1">{{t "pos.customer_change"}}</button>
+        </div>
+        <div id="pos-customer-search">
+          <label for="pos-customer-q" class="field-label">{{t "pos.customer_search"}}</label>
+          <input type="search" id="pos-customer-q" name="q" autocomplete="off" class="field"
+                 hx-get="/pos/customers" hx-target="#pos-customer-options" hx-swap="innerHTML"
+                 hx-trigger="input changed delay:300ms, search, keydown[key=='Enter']"
+                 onkeydown="if (event.key === 'Enter') event.preventDefault()">
+          <ul id="pos-customer-options" class="mt-1 border-2 border-line rounded-md divide-y-2 divide-line bg-surface empty:hidden"></ul>
+          <p class="field-hint">{{t "pos.customer_hint"}}</p>
+        </div>
+      </div>
       <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-lg">
+        <dt id="pos-rounding-label" hidden>{{t "pos.rounding"}}</dt><dd id="pos-rounding" class="text-right tabular" hidden></dd>
         <dt>{{t "pos.paid"}}</dt><dd id="pos-paid" class="text-right tabular">$ 0,00</dd>
         <dt id="pos-due-label">{{t "pos.due"}}</dt><dd id="pos-due" class="text-right tabular font-bold">$ 0,00</dd>
       </dl>
@@ -103,8 +127,17 @@
       <div class="flex items-center gap-1">
         <input type="text" name="quantity" autocomplete="off" class="field py-1 tabular text-right"
                oninput="posRecalc()" onkeydown="posQtyKey(event)">
+        {{/* A granel, por importe ("$ 500 de queso"): la caja calcula los
+             kilos al gramo más cercano y manda los kilos (el campo de
+             kilos queda oculto, pero se manda). Sin name: no viaja. */}}
+        <input type="text" data-by-amount inputmode="decimal" autocomplete="off" placeholder="$"
+               class="field py-1 tabular text-right" hidden
+               oninput="posAmountToKg(this)" onkeydown="posQtyKey(event)">
         <span data-unit class="text-sm text-muted"></span>
+        <button type="button" data-mode-toggle hidden onclick="posToggleAmount(this.closest('tr'))"
+                class="btn-secondary px-2 py-1 text-sm" title="{{t "pos.by_amount_hint"}}">$</button>
       </div>
+      <p data-kg-note class="text-sm text-muted tabular" hidden></p>
     </td>
     <td class="px-3 py-2 text-right tabular whitespace-nowrap">
       <span data-price-text></span>
@@ -146,7 +179,8 @@
      data-stock-warn="{{t "pos.stock_warn"}}" data-leave="{{t "pos.leave"}}"
      data-open-price="{{t "pos.open_price_missing"}}" data-code-label="{{t "pos.scanned_code"}}"
      data-startup-warn="{{t "pos.startup_warn"}}" data-startup="{{if $.StartupMode}}1{{end}}"
-     data-ticket="{{t "ticket.title"}}"></div>
+     data-ticket="{{t "ticket.title"}}" data-cash-total="{{t "pos.cash_total"}}" data-customer-debt="{{t "pos.customer_debt"}}" data-kg-note="{{t "pos.kg_note"}}"
+     data-rounding-step="{{with $.CashRounding}}{{.}}{{else}}0{{end}}"></div>
 
 <script>
   const posLang = document.documentElement.lang || 'es';
@@ -259,8 +293,10 @@
     if (row) {
       const qty = row.querySelector('[name=quantity]');
       if (p.type === 'WEIGHT') {
-        qty.focus();
-        qty.select();
+        // El campo que se ve: kilos, o el importe si está por importe.
+        const field = qty.hidden ? row.querySelector('[data-by-amount]') : qty;
+        field.focus();
+        field.select();
       } else {
         const milli = posParseQty(qty.value) || 0;
         qty.value = posFormatQty(milli + 1000);
@@ -279,6 +315,7 @@
     const qty = row.querySelector('[name=quantity]');
     if (p.type === 'WEIGHT') {
       row.querySelector('[data-unit]').textContent = 'kg';
+      row.querySelector('[data-mode-toggle]').hidden = false;
       row.querySelector('[data-price-text]').textContent = posMoney(Number(row.dataset.price)) + ' /kg';
       qty.inputMode = 'decimal';
       qty.placeholder = '0,000';
@@ -314,9 +351,52 @@
 
   // Enter en una cantidad vuelve al buscador (no cobra).
   function posQtyKey(e) {
+    // A granel, "$" en los kilos pasa a escribir el importe.
+    if (e.key === '$' && e.target.name === 'quantity' && e.target.closest('tr').dataset.type === 'WEIGHT') {
+      e.preventDefault();
+      posToggleAmount(e.target.closest('tr'));
+      return;
+    }
     if (e.key !== 'Enter') return;
     e.preventDefault();
     posScan.focus();
+  }
+
+  // A granel, por importe (PR11): el importe pasa a kilos al gramo más
+  // cercano; el total real (kilos × precio) puede diferir unos pesos.
+  function posToggleAmount(row) {
+    const qty = row.querySelector('[name=quantity]');
+    const amount = row.querySelector('[data-by-amount]');
+    const byAmount = amount.hidden;
+    amount.hidden = !byAmount;
+    qty.hidden = byAmount;
+    row.querySelector('[data-unit]').textContent = byAmount ? '' : 'kg';
+    row.querySelector('[data-mode-toggle]').textContent = byAmount ? 'kg' : '$';
+    row.querySelector('[data-kg-note]').hidden = true;
+    if (byAmount) {
+      amount.value = '';
+      amount.focus();
+    } else {
+      qty.focus();
+      qty.select();
+    }
+  }
+  function posAmountToKg(input) {
+    const row = input.closest('tr');
+    const cents = posParseMoney(input.value);
+    const price = Number(row.dataset.price);
+    const note = row.querySelector('[data-kg-note]');
+    const qty = row.querySelector('[name=quantity]');
+    if (cents === null || cents <= 0 || price <= 0) {
+      qty.value = '';
+      note.hidden = true;
+    } else {
+      const milli = Math.round(cents * 1000 / price);
+      qty.value = posFormatQty(milli);
+      note.textContent = posText.kgNote.replace('%s', posFormatQty(milli));
+      note.hidden = false;
+    }
+    posRecalc();
   }
 
   function posRemove(button) {
@@ -329,11 +409,11 @@
   // cursor va ahí.
   function posAddPayment(method) {
     const box = document.getElementById('pos-payments');
-    if (method === 'CASH') {
-      const cash = box.querySelector('[data-payment][data-method=CASH] [data-amount]');
-      if (cash) {
-        cash.focus();
-        cash.select();
+    if (method === 'CASH' || method === 'ACCOUNT') {
+      const same = box.querySelector('[data-payment][data-method=' + method + '] [data-amount]');
+      if (same) {
+        same.focus();
+        same.select();
         return;
       }
     }
@@ -343,18 +423,56 @@
     el.querySelector('[data-method-label]').textContent =
       document.querySelector('button[data-method="' + method + '"]').textContent;
     el.querySelector('[data-amount-label]').textContent = method === 'CASH' ? posText.tendered : posText.amount;
-    if (method === 'CASH') el.querySelector('[data-ref-box]').hidden = true;
-    const due = posTotals().due;
+    if (method === 'CASH' || method === 'ACCOUNT') el.querySelector('[data-ref-box]').hidden = true;
+    let due = posTotals().due;
+    // El efectivo se precarga ya redondeado.
+    if (method === 'CASH') due = posRoundCash(due);
     const amount = el.querySelector('[data-amount]');
     if (due > 0) amount.value = (due / 100).toFixed(2).replace('.', posLang === 'es' ? ',' : '.');
     box.appendChild(el);
     posRecalc();
+    // Fiado: primero el cliente.
+    if (method === 'ACCOUNT' && !document.getElementById('pos-customer-id').value) {
+      document.getElementById('pos-customer-q').focus();
+      return;
+    }
     amount.focus();
     amount.select();
   }
 
+  // Fiado: elegir el cliente (un botón de pos_customers), cambiarlo o darlo
+  // de alta con lo escrito.
+  function posPickCustomer(button) {
+    document.getElementById('pos-customer-id').value = button.dataset.customer;
+    const chosen = document.getElementById('pos-customer-chosen');
+    chosen.querySelector('[data-name]').textContent = button.dataset.name;
+    // data-debt solo viene si debe algo.
+    chosen.querySelector('[data-debt]').textContent =
+      button.dataset.debt ? posText.customerDebt.replace('%s', button.dataset.debt) : '';
+    chosen.hidden = false;
+    document.getElementById('pos-customer-search').hidden = true;
+    document.getElementById('pos-customer-options').replaceChildren();
+    posRecalc();
+    const amount = document.querySelector('#pos-payments [data-method=ACCOUNT] [data-amount]');
+    if (amount) { amount.focus(); amount.select(); }
+  }
+  function posClearCustomer() {
+    document.getElementById('pos-customer-id').value = '';
+    document.getElementById('pos-customer-chosen').hidden = true;
+    document.getElementById('pos-customer-search').hidden = false;
+    const q = document.getElementById('pos-customer-q');
+    q.value = '';
+    posRecalc();
+    q.focus();
+  }
+  function posNewCustomer(button) {
+    htmx.ajax('POST', '/pos/customers', { target: '#pos-customer-options', swap: 'innerHTML',
+      values: { name: button.dataset.q } });
+  }
+
   function posRemovePayment(button) {
     button.closest('[data-payment]').remove();
+    if (!document.querySelector('#pos-payments [data-method=ACCOUNT]')) posClearCustomer();
     posRecalc();
   }
 
@@ -366,8 +484,19 @@
     if (!charge.disabled) document.getElementById('pos-form').requestSubmit(charge);
   }
 
+  // Redondeo en efectivo (0024), en centavos y como el servidor
+  // (model.Sale.SettlePayments): baja al múltiplo; si no llega al múltiplo,
+  // queda igual (un caramelo de $80 se cobra $80).
+  const posRoundingStep = Number(posText.roundingStep) * 100;
+  function posRoundCash(cents) {
+    if (posRoundingStep <= 0 || cents <= 0) return cents;
+    const r = Math.floor(cents / posRoundingStep) * posRoundingStep;
+    return r > 0 ? r : cents;
+  }
+
   // Totales en centavos: total de los renglones (cada uno redondeado, como
-  // el servidor), pagado, lo que falta y el vuelto. ok: se puede cobrar.
+  // el servidor), redondeo del efectivo, lo que se cobra, pagado, lo que
+  // falta y el vuelto. ok: se puede cobrar.
   function posTotals() {
     let total = 0, linesOk = true;
     posLines.querySelectorAll('tr').forEach(function (row) {
@@ -399,8 +528,10 @@
       row.querySelector('[data-total]').textContent = lineTotal ? posMoney(lineTotal) : '';
       total += lineTotal;
     });
-    let paid = 0, cash = 0, paysOk = true;
+    let paid = 0, cash = 0, hasCash = false, paysOk = true, account = false;
     document.querySelectorAll('#pos-payments [data-payment]').forEach(function (p) {
+      if (p.dataset.method === 'CASH') hasCash = true;
+      if (p.dataset.method === 'ACCOUNT') account = true;
       const cents = posParseMoney(p.querySelector('[data-amount]').value);
       if (cents === null || cents <= 0) {
         paysOk = false;
@@ -409,12 +540,20 @@
       paid += cents;
       if (p.dataset.method === 'CASH') cash = cents;
     });
-    const excess = paid - total;
+    // Lo que queda para el efectivo, después de los otros medios.
+    const cashDue = total - (paid - cash);
+    const cashCharged = posRoundCash(cashDue);
+    const rounding = hasCash && cashDue > 0 ? cashDue - cashCharged : 0;
+    const charged = total - rounding;
+    const excess = paid - charged;
     // Solo el efectivo puede pasarse del total.
     const changeOk = excess <= 0 || (cash > excess);
     return {
-      total: total, paid: paid, due: Math.max(total - paid, 0), change: Math.max(excess, 0),
-      ok: posLines.children.length > 0 && linesOk && paysOk && total > 0 && paid >= total && changeOk,
+      total: total, charged: charged, rounding: rounding, cashCharged: cashCharged, cashDue: cashDue,
+      paid: paid, due: Math.max(charged - paid, 0), change: Math.max(excess, 0),
+      account: account,
+      ok: posLines.children.length > 0 && linesOk && paysOk && total > 0 && paid >= charged && changeOk &&
+        (!account || document.getElementById('pos-customer-id').value !== ''),
     };
   }
 
@@ -426,11 +565,20 @@
     document.getElementById('pos-total').textContent = posMoney(t.total);
     document.getElementById('pos-count').textContent = n > 0 ? posText.items.replace('%d', n) : '';
     document.getElementById('pos-paid').textContent = posMoney(t.paid);
+    // Si el resto va en efectivo, cuánto se cobra (redondeado).
+    const cashTotal = document.getElementById('pos-cash-total');
+    cashTotal.hidden = !(t.cashDue > 0 && t.cashCharged !== t.cashDue);
+    cashTotal.textContent = posText.cashTotal.replace('%s', posMoney(t.cashCharged));
+    document.getElementById('pos-rounding-label').hidden = t.rounding <= 0;
+    const rounding = document.getElementById('pos-rounding');
+    rounding.hidden = t.rounding <= 0;
+    rounding.textContent = posMoney(-t.rounding);
     const changing = t.change > 0;
     document.getElementById('pos-due-label').textContent = changing ? posText.change : posText.due;
     const due = document.getElementById('pos-due');
     due.textContent = posMoney(changing ? t.change : t.due);
     due.classList.toggle('text-2xl', changing);
+    document.getElementById('pos-customer-box').hidden = !t.account;
     document.getElementById('pos-charge').disabled = !t.ok;
   }
 
@@ -449,10 +597,17 @@
   // Cobrada: el carrito y los pagos se vacían y se sigue escaneando. Con
   // error, todo queda como estaba.
   document.addEventListener('htmx:afterSwap', function (e) {
+    // Fiado: el cliente recién creado se elige solo.
+    if (e.detail.target.id === 'pos-customer-options') {
+      const created = e.detail.target.querySelector('[data-created]');
+      if (created) posPickCustomer(created);
+      return;
+    }
     if (e.detail.target.id !== 'pos-result') return;
     if (e.detail.target.querySelector('[data-sale-done]')) {
       posLines.replaceChildren();
       document.getElementById('pos-payments').replaceChildren();
+      posClearCustomer();
     }
     posRecalc();
     posScan.focus();

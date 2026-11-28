@@ -29,11 +29,18 @@ const (
 	PaymentCredit   = "CREDIT_CARD"
 	PaymentTransfer = "TRANSFER"
 	PaymentQR       = "QR"
+	// PaymentAccount es la cuenta corriente (fiado, migración 0026): la
+	// venta queda debida por el cliente. No es plata en la caja.
+	PaymentAccount = "ACCOUNT"
 )
 
-// PaymentMethods son los medios que se ofrecen al cobrar, en el orden en que
-// se muestran.
+// PaymentMethods son los medios de la caja: los que se cuentan en el cierre
+// ciego (F-12), en el orden en que se muestran.
 var PaymentMethods = []string{PaymentCash, PaymentDebit, PaymentCredit, PaymentTransfer, PaymentQR}
+
+// SaleMethods son los medios con que se puede cobrar una venta: los de la
+// caja y la cuenta corriente, que no se cuenta al cerrar.
+var SaleMethods = []string{PaymentCash, PaymentDebit, PaymentCredit, PaymentTransfer, PaymentQR, PaymentAccount}
 
 var (
 	ErrNilSale                 = errors.New("sale cannot be nil")
@@ -48,7 +55,7 @@ var (
 	ErrSaleTotalTooLarge       = errors.New("sale total cannot exceed 9999999999.99")
 	ErrSaleNoPayments          = errors.New("sale needs at least one payment")
 	ErrNilPayment              = errors.New("payment cannot be nil")
-	ErrInvalidPaymentMethod    = errors.New("payment method must be CASH, DEBIT_CARD, CREDIT_CARD, TRANSFER or QR")
+	ErrInvalidPaymentMethod    = errors.New("payment method must be CASH, DEBIT_CARD, CREDIT_CARD, TRANSFER, QR or ACCOUNT")
 	ErrInvalidPaymentAmount    = errors.New("payment amount must be greater than 0, up to 9999999999.99, with up to 2 decimals")
 	ErrPaymentReferenceTooLong = errors.New("payment reference cannot exceed 120 characters")
 	ErrSaleTwoCashPayments     = errors.New("sale can have only one cash payment")
@@ -57,14 +64,16 @@ var (
 	ErrVoidReasonRequired      = errors.New("void reason is required")
 	ErrVoidReasonTooLong       = errors.New("void reason cannot exceed 300 characters")
 	ErrSaleAlreadyVoided       = errors.New("sale is already voided")
+	ErrSaleTwoAccountPayments  = errors.New("sale can have only one account payment")
+	ErrSaleNeedsCustomer       = errors.New("a sale on account needs its customer")
 )
 
 // Sale es una venta (02 4.16, F-07): renglones, pagos y totales. Se guarda
 // entera en una transacción o no se guarda (BR-04).
 //
 // Los precios incluyen IVA: Subtotal es la suma de los renglones, TaxAmount
-// es el IVA que ya está adentro y Total = Subtotal − DiscountAmount (por
-// ahora sin descuentos).
+// es el IVA que ya está adentro y Total = Subtotal − DiscountAmount. El
+// único descuento es el redondeo en efectivo (SettlePayments).
 type Sale struct {
 	ID               int64           `json:"id" db:"id"`
 	CashierSessionID int64           `json:"cashier_session_id" db:"cashier_session_id"`
@@ -77,6 +86,9 @@ type Sale struct {
 	CreatedAt        string          `json:"created_at" db:"created_at"`
 	// CreatedBy es quién cobró (F-13). nil en las ventas de antes del login.
 	CreatedBy *int64 `json:"created_by" db:"created_by"`
+	// CustomerID es el cliente de una venta fiada (migración 0026): solo si
+	// tiene un pago a cuenta corriente. nil en las demás.
+	CustomerID *int64 `json:"customer_id" db:"customer_id"`
 	// Anulación (F-08): cuándo y por qué. Nil y vacío si no está anulada
 	// (chk_sales_void de la 0018).
 	VoidedAt   *string `json:"voided_at" db:"voided_at"`
@@ -92,6 +104,8 @@ type Sale struct {
 	StoreAddress string `json:"store_address" db:"-"`
 	// CreatedByName es el nombre de quién cobró (nil si no se sabe).
 	CreatedByName *string `json:"created_by_name" db:"-"`
+	// CustomerName es el nombre del cliente de una venta fiada ("" si no).
+	CustomerName string `json:"customer_name,omitempty" db:"-"`
 
 	// Change es el vuelto: lo que el efectivo entregado pasa del total. No
 	// se guarda (SettlePayments lo calcula).
@@ -180,17 +194,31 @@ func (s *Sale) Validate() error {
 	if len(s.Payments) == 0 {
 		return ErrSaleNoPayments
 	}
-	cash := 0
+	cash, account := 0, 0
 	for i, p := range s.Payments {
 		if err := p.Validate(); err != nil {
 			return fmt.Errorf("payment %d: %w", i+1, err)
 		}
-		if p.Method == PaymentCash {
+		switch p.Method {
+		case PaymentCash:
 			cash++
+		case PaymentAccount:
+			account++
 		}
 	}
 	if cash > 1 {
 		return ErrSaleTwoCashPayments
+	}
+	if account > 1 {
+		return ErrSaleTwoAccountPayments
+	}
+	// Fiado: la venta dice de quién es la deuda. Sin pago a cuenta, no
+	// lleva cliente.
+	if account == 1 && (s.CustomerID == nil || *s.CustomerID <= 0) {
+		return ErrSaleNeedsCustomer
+	}
+	if account == 0 {
+		s.CustomerID = nil
 	}
 	return nil
 }
@@ -230,7 +258,7 @@ func (p *Payment) Validate() error {
 	if p == nil {
 		return ErrNilPayment
 	}
-	if !slices.Contains(PaymentMethods, p.Method) {
+	if !slices.Contains(SaleMethods, p.Method) {
 		return ErrInvalidPaymentMethod
 	}
 	if !p.Amount.IsPositive() || !validMoney(p.Amount) {
@@ -259,7 +287,8 @@ func (it *SaleItem) lineTax() decimal.Decimal {
 }
 
 // ComputeTotals llena Subtotal, TaxAmount, DiscountAmount (0) y Total con
-// los precios y tasas de los renglones. El IVA se suma sin redondear y se
+// los precios y tasas de los renglones (el redondeo en efectivo lo aplica
+// después SettlePayments). El IVA se suma sin redondear y se
 // redondea una vez. Un renglón que redondea a $0 no se vende (la DB pide
 // total > 0 y no tiene sentido cobrarlo).
 func (s *Sale) ComputeTotals() error {
@@ -291,12 +320,67 @@ func (s *Sale) PaymentsTotal() decimal.Decimal {
 	return sum
 }
 
-// SettlePayments ajusta los pagos al total (después de ComputeTotals). Los
-// pagos tienen que cubrir el total. Solo el efectivo puede pasarse: lo que
-// sobra es el vuelto, y el pago en efectivo queda en lo que se aplica a la
-// venta (Tendered guarda lo entregado). Si sin el efectivo ya se cubre el
-// total, el efectivo sobra entero y se rechaza.
-func (s *Sale) SettlePayments() error {
+// CashRoundingMultiples son los múltiplos que se pueden elegir para el
+// redondeo en efectivo (app_settings cash_rounding_multiple, migración
+// 0024). 0 es sin redondeo. Una lista fija: un valor raro no entra por
+// error.
+var CashRoundingMultiples = []int64{0, 10, 50, 100, 500, 1000}
+
+// ErrInvalidCashRounding: un múltiplo de redondeo que no está en la lista.
+var ErrInvalidCashRounding = errors.New("cash rounding must be 0, 10, 50, 100, 500 or 1000")
+
+// ValidateCashRounding revisa que el múltiplo esté en la lista.
+func ValidateCashRounding(m int64) error {
+	if !slices.Contains(CashRoundingMultiples, m) {
+		return ErrInvalidCashRounding
+	}
+	return nil
+}
+
+// roundCash redondea para abajo la parte en efectivo al múltiplo roundTo
+// (2026-11-28): lo que no es efectivo se aplica primero y lo que queda para
+// el efectivo baja al múltiplo ($12.345 → $12.300 con 100). La diferencia es
+// DiscountAmount y el total baja con ella; el IVA de adentro se prorratea
+// sobre lo cobrado. No redondea si no hay efectivo, si roundTo no es
+// positivo, si no queda nada para el efectivo o si el efectivo no llega al
+// múltiplo (un caramelo de $80 se cobra $80, no sale gratis). Empieza
+// siempre del Subtotal: llamarla dos veces da lo mismo.
+func (s *Sale) roundCash(roundTo decimal.Decimal) {
+	s.DiscountAmount, s.Total = decimal.Zero, s.Subtotal
+	var cash *Payment
+	nonCash := decimal.Zero
+	for _, p := range s.Payments {
+		if p.Method == PaymentCash {
+			cash = p
+		} else {
+			nonCash = nonCash.Add(p.Amount)
+		}
+	}
+	if cash == nil || !roundTo.IsPositive() {
+		return
+	}
+	due := s.Subtotal.Sub(nonCash)
+	rounded := due.Div(roundTo).Floor().Mul(roundTo)
+	if !due.IsPositive() || !rounded.IsPositive() || rounded.Equal(due) {
+		return
+	}
+	s.DiscountAmount = due.Sub(rounded)
+	s.Total = s.Subtotal.Sub(s.DiscountAmount)
+	tax := decimal.Zero
+	for _, it := range s.Items {
+		tax = tax.Add(it.lineTax())
+	}
+	s.TaxAmount = tax.Mul(s.Total).Div(s.Subtotal).Round(2)
+}
+
+// SettlePayments ajusta los pagos al total (después de ComputeTotals). Con
+// roundTo positivo, primero redondea para abajo la parte en efectivo
+// (roundCash). Los pagos tienen que cubrir el total. Solo el efectivo puede
+// pasarse: lo que sobra es el vuelto, y el pago en efectivo queda en lo que
+// se aplica a la venta (Tendered guarda lo entregado). Si sin el efectivo ya
+// se cubre el total, el efectivo sobra entero y se rechaza.
+func (s *Sale) SettlePayments(roundTo decimal.Decimal) error {
+	s.roundCash(roundTo)
 	paid := s.PaymentsTotal()
 	if paid.LessThan(s.Total) {
 		return ErrPaymentsShort

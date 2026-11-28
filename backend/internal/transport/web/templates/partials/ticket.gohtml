@@ -62,6 +62,7 @@
   <hr class="rule">
   <div class="row"><span>{{.RegisterName}}</span><span>{{printf (t "ticket.sale_number") .SaleNumber}}</span></div>
   <div class="muted num">{{formatTime .CreatedAt}}</div>
+  {{with .CustomerName}}<div class="row" data-customer><span>{{t "ticket.customer"}}</span><span>{{.}}</span></div>{{end}}
   {{if eq .Status "VOIDED"}}<div class="voided" data-voided>{{t "ticket.voided"}}</div>{{end}}
   <hr class="rule">
   {{range .Items}}
@@ -74,6 +75,10 @@
   </div>
   {{end}}
   <hr class="rule">
+  {{if .DiscountAmount.IsPositive}}
+  <div class="row" data-rounding><span>{{t "ticket.subtotal"}}</span><span class="num">{{money .Subtotal}}</span></div>
+  <div class="row"><span>{{t "ticket.rounding"}}</span><span class="num">-{{money .DiscountAmount}}</span></div>
+  {{end}}
   <div class="row total"><span>{{t "ticket.total"}}</span><span class="num">{{money .Total}}</span></div>
   <div class="row muted"><span>{{t "ticket.tax_included"}}</span><span class="num">{{money .TaxAmount}}</span></div>
   <hr class="rule">

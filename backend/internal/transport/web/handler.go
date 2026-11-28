@@ -19,6 +19,7 @@ import (
 	"github.com/komonte/Project-ElmanPOS/backend/internal/usecase/combos"
 	"github.com/komonte/Project-ElmanPOS/backend/internal/usecase/costs"
 	"github.com/komonte/Project-ElmanPOS/backend/internal/usecase/createproduct"
+	"github.com/komonte/Project-ElmanPOS/backend/internal/usecase/customers"
 	"github.com/komonte/Project-ElmanPOS/backend/internal/usecase/prices"
 	"github.com/komonte/Project-ElmanPOS/backend/internal/usecase/productcodes"
 	"github.com/komonte/Project-ElmanPOS/backend/internal/usecase/purchases"
@@ -42,7 +43,8 @@ type WebHandler struct {
 	// Casos de uso (D-02).
 	createProduct *createproduct.Service
 	productCodes  *productcodes.Service
-	combos        *combos.Service // WithCombos
+	combos        *combos.Service    // WithCombos
+	customers     *customers.Service // WithCustomers
 	prices        *prices.Service
 	costs         *costs.Service
 	purchases     *purchases.Service
@@ -231,6 +233,9 @@ var errorKeys = []struct {
 	{purchases.ErrUnknownProduct, "error.product_unknown"},
 	{purchases.ErrProductInactive, "error.purchase_product_inactive"},
 	{purchases.ErrCompositeProduct, "error.purchase_composite"},
+	{purchases.ErrComboEmpty, "error.purchase_combo_empty"},
+	{purchases.ErrComboBatches, "error.purchase_combo_batches"},
+	{purchases.ErrComboBatchLine, "error.purchase_combo_batch_line"},
 	{purchases.ErrBatchNotAllowed, "error.batch_not_allowed"},
 	{errLineProductInactive, "error.line_product_inactive"},
 	{errLineComposite, "error.line_composite"},
@@ -280,6 +285,30 @@ var errorKeys = []struct {
 	// Cierre (F-12).
 	{store.ErrSessionNotOpen, "error.cash_session_not_open"},
 	{model.ErrInvalidDeclaredAmount, "error.cash_declared_invalid"},
+	{model.ErrInvalidCashRounding, "error.cash_rounding_invalid"},
+	// Clientes (fiado).
+	{model.ErrCustomerNameRequired, "error.name_required"},
+	{model.ErrCustomerNameTooShort, "error.name_too_short"},
+	{model.ErrCustomerNameTooLong, "error.name_too_long"},
+	{model.ErrCustomerPhoneTooLong, "error.customer_phone_too_long"},
+	{model.ErrCustomerNotesTooLong, "error.customer_notes_too_long"},
+	{customers.ErrNameTaken, "error.customer_name_taken"},
+	{customers.ErrNoDebt, "error.collect_no_debt"},
+	// Devoluciones.
+	{sales.ErrReturnSaleVoided, "error.return_voided"},
+	{sales.ErrReturnLineUnknown, "error.return_line"},
+	{sales.ErrReturnTooMuch, "error.return_too_much"},
+	{sales.ErrReturnPaymentsTotal, "error.return_payments_total"},
+	{sales.ErrReturnAccount, "error.return_account"},
+	{sales.ErrSaleHasReturns, "error.void_has_returns"},
+	{model.ErrReturnReasonRequired, "error.return_reason"},
+	{model.ErrReturnReasonTooLong, "error.return_reason_long"},
+	{model.ErrReturnNoLines, "error.return_no_lines"},
+	{model.ErrReturnQuantity, "error.return_quantity"},
+	{customers.ErrOverDebt, "error.collect_over_debt"},
+	{model.ErrCustomerPaymentMethod, "error.collect_method"},
+	{model.ErrCustomerPaymentAmount, "error.collect_amount"},
+	{model.ErrCustomerPaymentRefLong, "error.sale_payment_reference"},
 	// Componentes de un combo (F-05). En la caja, un componente que ya no
 	// sirve dice eso, no el error de la pantalla de componentes: va primero.
 	{sales.ErrComboComponent, "error.sale_combo_component"},
@@ -311,6 +340,10 @@ var errorKeys = []struct {
 	// Conteos, salidas y compras: los productos por unidad, enteros.
 	{model.ErrQuantityNotWhole, "error.quantity_not_whole"},
 	{sales.ErrOpenPriceMissing, "error.open_price_missing"},
+	// Fiado.
+	{model.ErrSaleNeedsCustomer, "error.sale_needs_customer"},
+	{model.ErrSaleTwoAccountPayments, "error.sale_two_account"},
+	{sales.ErrCustomerUnavailable, "error.sale_customer_unavailable"},
 	{prices.ErrOpenPriceKind, "error.open_price_kind"},
 	{model.ErrSaleWeightTooLarge, "error.sale_weight_too_large"},
 	{model.ErrSaleLineTotalZero, "error.sale_line_zero"},

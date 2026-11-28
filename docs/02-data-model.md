@@ -734,7 +734,7 @@ Indexes: `(customer_id, created_at)`, `(cashier_session_id)`. Rows are only appe
 - Pack is a `COMPOSITE` product with `product_components` rows.
 - Selling a pack decrements component stock (one `stock_movements` per component, and per batch if it controls batches); the line keeps what each component gave in `sale_item_components` (§4.17b).
 - Pack carries its own `product_codes` entry: the pack's own barcode (a pack of cigarettes has an EAN) or an `INTERNAL` one for a store-printed label.
-- Buying a pack (expanding to its components) is not done yet: receive the loose units (×20) by hand.
+- Buying a pack expands it to its components at reception (F-06): `purchase_items` holds the components.
 
 ### 7.3 Stock count & merma (friction-free reconciliation)
 1. **Paper capture (offline):** known exits — family consumption, breakage, spoilage — noted as they happen.

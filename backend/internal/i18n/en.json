@@ -1025,5 +1025,10 @@
   "error.return_reason": "Write the reason for the return.",
   "error.return_reason_long": "The reason can have up to 300 characters.",
   "error.return_no_lines": "Type how much is returned of at least one product.",
-  "error.return_quantity": "The quantity to return must be greater than 0, with up to 3 decimals."
+  "error.return_quantity": "The quantity to return must be greater than 0, with up to 3 decimals.",
+
+  "picker.combo": "Combo: goes in as its components",
+  "error.purchase_combo_empty": "That combo has no components: add them in Products or receive the loose units.",
+  "error.purchase_combo_batches": "A component of that combo controls batches: receive it on its own line, with its expiry.",
+  "error.purchase_combo_batch_line": "A combo has no batch or expiry: it goes in as its components."
 }

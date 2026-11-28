@@ -160,7 +160,7 @@ Reports (R-XX) are **computed by queries** — nothing is stored. Conventions re
 - **DB transaction:** single statements (`usecase/combos`): read the combo and the component, `model.CheckComponent`, then `INSERT ... ON CONFLICT (pack_id, component_id) DO UPDATE SET quantity`; or `DELETE ... WHERE id = $1 AND pack_id = $2`.
 - **Invariants:** `pack_id <> component_id` (`CHECK`); one row per component; components active, not composite, not open-price, whole quantity if by unit (checked on save and again on every sale).
 - **Errors / rollback:** not a combo, nested combo, open-price item, inactive component, the combo itself, bad quantity → 400 with the message in the section (the typed quantity stays). Missing combo → error.
-- **Edge cases:** changing a recipe only affects future sales (each sale keeps what every component gave, `sale_item_components`). A component deactivated later blocks the combo at the register, naming it, until the recipe is fixed. Buying a pack is not expanded yet (PR13): receive the loose units (×20).
+- **Edge cases:** changing a recipe only affects future sales (each sale keeps what every component gave, `sale_item_components`). A component deactivated later blocks the combo at the register, naming it, until the recipe is fixed. Buying a pack expands it to its components (F-06).
 
 ---
 
@@ -173,7 +173,8 @@ Reports (R-XX) are **computed by queries** — nothing is stored. Conventions re
 
 - **Actor / Role:** Stock Clerk (`STOCK_CLERK`) or Admin (permission `stock`, F-13). Setting the prices of an invoice is Admin only (`prices`); a Stock Clerk sees the invoice and its price states without the form. Who received it goes in `received_by`, the `performed_by` of the movements and the `audit_log.user_id`.
 - **Trigger:** Goods arrive with a supplier invoice / remito.
-- **Preconditions:** the supplier exists and is active; each product exists, is active and is not `COMPOSITE`; there is **exactly one active store** (`stores.is_active`), where the stock goes.
+- **Combos (PR13, 2026-11-28):** the line search offers combos ("Combo: goes in as its components", `combos=1`; counts and exits still do not). On receiving, a combo line is replaced by its components (`expandCombos`): quantity × recipe quantity, and the combo cost split by each component's average cost (without costs, by quantity): 2 packs of 20 at $2,000 are 40 loose at $100. A combo without components, with a component that controls batches (receive it on its own line, with its expiry), or with a batch on the line → 400. The saved purchase has the components.
+- **Preconditions:** the supplier exists and is active; each product exists, is active and is not `COMPOSITE` (combos are expanded first, above); there is **exactly one active store** (`stores.is_active`), where the stock goes.
 - **Amounts are without IVA:** `unit_cost` and the typed `total` are net amounts, like every cost (F-04).
 - **Business flow** (Inventory → Purchases, `/purchases`):
   1. Choose the supplier (active ones only), type the voucher number (optional) and the invoice **subtotal without IVA**.
@@ -258,7 +259,7 @@ Reports (R-XX) are **computed by queries** — nothing is stored. Conventions re
   - **One store, one register.** The sale uses the only register of the only active store; with two, the screen will have to say which (and these checks fail until then, on purpose).
   - **No stock, no sale.** The whole sale is rejected; initial stock is loaded with a count (F-09) first.
   - **No price, no line**; inactive products are not sold.
-  - **Combos** (2026-11-28, migration `0023`): the line is the combo, with its own price and its category's IVA; the stock comes out of its components. A combo has no stock of its own. Buying a combo is not done yet: receive the loose units by hand.
+  - **Combos** (2026-11-28, migration `0023`): the line is the combo, with its own price and its category's IVA; the stock comes out of its components. A combo has no stock of its own. Buying a combo expands it to its components (F-06).
   - **No discounts** except the **cash rounding** (2026-11-28, migration `0024`, `model.Sale.SettlePayments`): the non-cash payments apply first; what is left for cash is rounded **down** to `cash_rounding_multiple` (100: $12,345 → $12,300; with a $5,000 debit, the cash $7,345 → $7,300). The difference is `discount_amount`, the total drops by it, and the IVA inside (`tax_amount`) is prorated on the total. Card, transfer and QR are never rounded; without a cash payment nothing is rounded; a cash part smaller than the multiple is charged exactly (an $80 candy is not free). The expected cash of the close (F-12) needs nothing new: the cash payment is already the rounded amount. On screen, the total box adds "In cash: $12,300" when it differs, the Cash button prefills the rounded amount, the payment box shows "Rounding −$45" and the change is against the rounded total; the ticket shows the subtotal and "Cash rounding −$45". The margin report (R-07) still works per line, so it does not subtract the rounding: R-09 shows it.
   - **Change is not stored** (MVP): `payments.amount` for cash is what applies to the sale.
   - **Sale number per register**, continuing across sessions, never repeated.

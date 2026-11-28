@@ -105,7 +105,7 @@ func TestRenderTicket(t *testing.T) {
 		"'@page { size: 80mm ' + mm + 'mm; margin: 0; }'", "@media print", "width: 72mm",
 		"Almacén Elman", "Calle 123", "Caja 1", "Venta N.º 12", "2026-11-26 11:05:00",
 		"SODA COLA 1.5L", "2 × $ 5.000,00", "$ 10.000,00",
-		"MORTADELA", "0,35 kg × $ 7.000,00/kg", "$ 2.450,00",
+		"MORTADELA", "0,350 kg × $ 7.000,00/kg", "$ 2.450,00",
 		"TOTAL", "$ 12.450,00", "IVA incluido", "$ 2.160,74",
 		"Efectivo", "$ 10.450,00", "Transferencia (op 77)", "$ 2.000,00",
 		"Paga con", "$ 20.000,00", "Vuelto", "$ 9.550,00",

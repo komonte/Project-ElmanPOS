@@ -60,3 +60,18 @@ func TestFormatQuantity(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatKg(t *testing.T) {
+	tests := []struct{ lang, in, want string }{
+		{"es", "0.970", "0,970"},
+		{"es", "0.97", "0,970"},
+		{"es", "0.985", "0,985"},
+		{"es", "2", "2,000"},
+		{"en", "1.5", "1.500"},
+	}
+	for _, tt := range tests {
+		if got := formatKg(tt.lang, decimal.RequireFromString(tt.in)); got != tt.want {
+			t.Errorf("%s %s: got %q, want %q", tt.lang, tt.in, got, tt.want)
+		}
+	}
+}

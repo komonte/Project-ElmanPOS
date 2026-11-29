@@ -223,6 +223,11 @@
     let s = (milli / 1000).toString();
     return posLang === 'es' ? s.replace('.', ',') : s;
   }
+  // posFormatKg es un peso con 3 decimales, como la balanza: "0,970".
+  function posFormatKg(milli) {
+    let s = (milli / 1000).toFixed(3);
+    return posLang === 'es' ? s.replace('.', ',') : s;
+  }
 
   const posLines = document.getElementById('pos-lines');
   const posScan = document.getElementById('pos-scan');
@@ -392,8 +397,8 @@
       note.hidden = true;
     } else {
       const milli = Math.round(cents * 1000 / price);
-      qty.value = posFormatQty(milli);
-      note.textContent = posText.kgNote.replace('%s', posFormatQty(milli));
+      qty.value = posFormatKg(milli);
+      note.textContent = posText.kgNote.replace('%s', posFormatKg(milli));
       note.hidden = false;
     }
     posRecalc();

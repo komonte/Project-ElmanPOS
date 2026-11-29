@@ -50,6 +50,17 @@ func formatQuantity(lang string, d decimal.Decimal) string {
 	return formatPercent(lang, d)
 }
 
+// formatKg muestra un peso vendido siempre con 3 decimales, como la balanza:
+// "0,970" (es) o "0.970" (en). formatQuantity daría "0,97", y con el precio
+// por kilo al lado parece que se pesó con menos precisión.
+func formatKg(lang string, d decimal.Decimal) string {
+	s := d.StringFixed(3)
+	if lang == "es" {
+		s = strings.Replace(s, ".", ",", 1)
+	}
+	return s
+}
+
 // parseFormMoney lee un importe escrito a mano, como se escribe plata en el
 // almacén: "15.000", "15000", "1.500,50", "$ 2.000" o "12,5". Vacío o mal
 // escrito: false.

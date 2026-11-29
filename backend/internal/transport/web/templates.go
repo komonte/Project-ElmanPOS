@@ -150,6 +150,10 @@ func NewTemplateEngine() *TemplateEngine {
 			"qty": func(d decimal.Decimal) string {
 				return formatQuantity(lang, d)
 			},
+			// kg muestra un peso vendido con 3 decimales: "0,970".
+			"kg": func(d decimal.Decimal) string {
+				return formatKg(lang, d)
+			},
 			// can dice si el usuario tiene un permiso: (can .Can "void").
 			// .Can es canMap; si falta (un parcial dibujado con otros
 			// datos), no hay permiso y el botón no aparece.

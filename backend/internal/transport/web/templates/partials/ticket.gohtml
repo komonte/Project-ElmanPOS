@@ -69,7 +69,7 @@
   <div class="item">
     <div class="name">{{.ProductName}}</div>
     <div class="row">
-      <span class="num">{{if eq .SaleType "WEIGHT"}}{{qty .Quantity}} kg × {{money .UnitPrice}}/kg{{else}}{{qty .Quantity}} × {{money .UnitPrice}}{{end}}</span>
+      <span class="num">{{if eq .SaleType "WEIGHT"}}{{kg .Quantity}} kg × {{money .UnitPrice}}/kg{{else}}{{qty .Quantity}} × {{money .UnitPrice}}{{end}}</span>
       <span class="num">{{money .LineTotal}}</span>
     </div>
   </div>

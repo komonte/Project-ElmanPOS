@@ -1,0 +1,75 @@
+{{/* Tabla de la pantalla Stock (StockPage). Datos: .Stock
+     (reports.StockValue), .Lines ([]stockLine), .Money (ve costos y
+     ganancia) y .Limit. Los totales cuentan todo lo que coincide, aunque la
+     tabla muestre menos. Valor a la venta y ganancia van sin IVA. */}}
+{{with .Stock}}
+{{if $.Money}}
+<section aria-label="{{t "report.summary"}}" class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+  <div class="p-4 bg-surface border-2 border-line rounded-md">
+    <p class="text-muted">{{t "stock.total_cost"}}</p>
+    <p id="stock-total-cost" class="font-display font-bold text-3xl tabular">{{money .CostTotal}}</p>
+  </div>
+  <div class="p-4 bg-surface border-2 border-line rounded-md">
+    <p class="text-muted">{{t "stock.total_sale"}}</p>
+    <p id="stock-total-sale" class="font-display font-bold text-3xl tabular">{{money .SaleTotal}}</p>
+  </div>
+  <div class="p-4 bg-surface border-2 border-line border-l-8 border-l-stock rounded-md">
+    <p class="text-muted">{{t "stock.total_profit"}}</p>
+    <p id="stock-total-profit" class="font-display font-bold text-3xl tabular">{{money .ProfitTotal}}</p>
+  </div>
+</section>
+{{if or .NoCost .NoPrice}}
+<p id="stock-missing" role="status" class="mb-4 p-4 bg-paper border-l-8 border-tag rounded-sm">
+  {{if eq .NoCost 1}}{{t "stock.no_cost_one"}}{{else if .NoCost}}{{printf (t "stock.no_cost") .NoCost}}{{end}}
+  {{- if and .NoCost .NoPrice}} {{end}}
+  {{- if eq .NoPrice 1}}{{t "stock.no_price_one"}}{{else if .NoPrice}}{{printf (t "stock.no_price") .NoPrice}}{{end}}
+</p>
+{{end}}
+{{end}}
+
+{{if gt .Matched (len .Rows)}}
+<p id="stock-truncated" class="mb-3 text-muted">{{printf (t "stock.truncated") (len .Rows) .Matched}}</p>
+{{end}}
+
+{{if .Rows}}
+<div class="overflow-x-auto bg-surface border-2 border-line rounded-md">
+  <table class="min-w-full text-left">
+    <thead class="border-b-2 border-line text-muted">
+      <tr>
+        <th class="px-3 py-3">{{t "pos.product"}}</th>
+        <th class="px-3 py-3 text-right">{{t "stock.on_hand"}}</th>
+        {{if $.Money}}
+        <th class="px-3 py-3 text-right">{{t "stock.avg_cost"}}</th>
+        <th class="px-3 py-3 text-right">{{t "stock.cost_value"}}</th>
+        <th class="px-3 py-3 text-right">{{t "stock.price"}}</th>
+        <th class="px-3 py-3 text-right">{{t "stock.sale_value"}}</th>
+        <th class="px-3 py-3 text-right">{{t "stock.profit"}}</th>
+        {{end}}
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-line">
+      {{range $.Lines}}
+      <tr data-product="{{.ProductID}}">
+        <th scope="row" class="px-3 py-2 font-bold">{{.Name}}
+          <span class="block text-sm font-normal text-muted">{{.SKU}}{{with .Brand}} · {{.}}{{end}}</span></th>
+        <td class="px-3 py-2 text-right tabular whitespace-nowrap">
+          {{- if not .Counted}}<span class="italic text-muted">{{t "product.stock_not_counted"}}</span>
+          {{- else}}<span class="font-bold {{if not .OnHand.IsPositive}}text-danger{{end}}">{{if .Weight}}{{kg .OnHand}} kg{{else}}{{qty .OnHand}}{{end}}</span>
+            {{- if .Low}}<span class="block text-sm font-bold text-danger" data-low>{{t "stock.low"}}</span>{{end}}
+          {{- end}}</td>
+        {{if $.Money}}
+        <td class="px-3 py-2 text-right tabular whitespace-nowrap">{{if .AvgCost}}{{money .CostNow}}{{else}}<span class="text-muted">{{t "stock.none"}}</span>{{end}}</td>
+        <td class="px-3 py-2 text-right tabular whitespace-nowrap">{{if .HasCost}}{{money .CostVal}}{{else}}<span class="text-muted">—</span>{{end}}</td>
+        <td class="px-3 py-2 text-right tabular whitespace-nowrap">{{if .Price}}{{money .PriceNow}}{{else}}<span class="text-muted">{{t "stock.none"}}</span>{{end}}</td>
+        <td class="px-3 py-2 text-right tabular whitespace-nowrap">{{if .HasPrice}}{{money .SaleVal}}{{else}}<span class="text-muted">—</span>{{end}}</td>
+        <td class="px-3 py-2 text-right tabular whitespace-nowrap font-bold">{{if and .HasCost .HasPrice}}{{money .Profit}}{{else}}<span class="font-normal text-muted">—</span>{{end}}</td>
+        {{end}}
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<p id="stock-empty" class="p-6 bg-surface border-2 border-line rounded-md text-lg text-muted">{{t "stock.empty"}}</p>
+{{end}}
+{{end}}

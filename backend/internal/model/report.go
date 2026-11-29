@@ -306,3 +306,62 @@ type RoundingTally struct {
 	Amount    decimal.Decimal `json:"amount"`
 	CashSales int             `json:"cash_sales"`
 }
+
+// StockRow es un producto en la pantalla Stock: cuánto hay y cuánto vale.
+// Entran los activos con stock propio (sin combos ni artículos sin
+// registrar). AvgCost y Price son nil si el producto todavía no tiene.
+type StockRow struct {
+	ProductID    int64            `json:"product_id"`
+	SKU          string           `json:"sku"`
+	Name         string           `json:"name"`
+	Brand        string           `json:"brand"`
+	SaleType     SaleType         `json:"sale_type"`
+	OnHand       decimal.Decimal  `json:"on_hand"` // todos los locales
+	ReorderPoint decimal.Decimal  `json:"reorder_point"`
+	Moved        bool             `json:"moved"` // tuvo algún movimiento de stock
+	AvgCost      *decimal.Decimal `json:"avg_cost"`
+	Price        *decimal.Decimal `json:"price"` // con IVA, el de la góndola
+	VatRate      decimal.Decimal  `json:"vat_rate"`
+}
+
+// Counted dice si el stock vale: en modo arranque, un producto que nunca
+// tuvo movimientos todavía no se contó y su 0 no quiere decir "no hay".
+func (r StockRow) Counted(startup bool) bool {
+	return !startup || r.Moved
+}
+
+// CostValue es lo que vale el stock al costo promedio (sin IVA). false si
+// no hay stock o no hay costo.
+func (r StockRow) CostValue() (decimal.Decimal, bool) {
+	if !r.OnHand.IsPositive() || r.AvgCost == nil {
+		return decimal.Zero, false
+	}
+	return r.OnHand.Mul(*r.AvgCost).Round(2), true
+}
+
+// SaleValue es lo que se cobraría por el stock, sin el IVA (el IVA no es
+// del negocio). false si no hay stock o no hay precio.
+func (r StockRow) SaleValue() (decimal.Decimal, bool) {
+	if !r.OnHand.IsPositive() || r.Price == nil {
+		return decimal.Zero, false
+	}
+	net := r.Price.Div(decimal.NewFromInt(1).Add(r.VatRate.Div(hundred)))
+	return r.OnHand.Mul(net).Round(2), true
+}
+
+// Profit es la ganancia del stock: a la venta sin IVA menos al costo. false
+// si falta el costo o el precio.
+func (r StockRow) Profit() (decimal.Decimal, bool) {
+	cost, okC := r.CostValue()
+	sale, okS := r.SaleValue()
+	if !okC || !okS {
+		return decimal.Zero, false
+	}
+	return sale.Sub(cost), true
+}
+
+// Low dice si el stock está en el punto de pedido o por debajo (solo si
+// tiene punto de pedido cargado).
+func (r StockRow) Low() bool {
+	return r.ReorderPoint.IsPositive() && r.OnHand.LessThanOrEqual(r.ReorderPoint)
+}

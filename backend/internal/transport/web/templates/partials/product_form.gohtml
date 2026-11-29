@@ -9,13 +9,13 @@
      medio cargar): elige el producto en el renglón. .Focus dice dónde va el cursor: "name" (vino el código
      escaneado), "category" (vino el nombre) o vacío (el código, como siempre). */}}
 <div class="fixed inset-0 z-50 flex justify-end bg-ink/40" onclick="if (event.target === this) closeModal()">
-  <div class="h-full w-full sm:max-w-lg bg-surface border-l-8 border-tag overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="form-title">
-    <div class="flex items-start justify-between gap-4 px-6 pt-6 pb-4 border-b-2 border-line">
+  <div class="h-full w-full sm:max-w-lg bg-surface border-l-8 border-tag flex flex-col" role="dialog" aria-modal="true" aria-labelledby="form-title">
+    <div class="shrink-0 flex items-start justify-between gap-4 px-6 pt-6 pb-4 border-b-2 border-line">
       <h2 id="form-title" class="font-display font-bold text-3xl leading-tight">{{if .Product.ID}}{{t "product.edit"}}{{else}}{{t "product.create"}}{{end}}</h2>
       <button type="button" onclick="closeModal()" aria-label="{{t "common.close"}}"
               class="-mr-2 px-2 text-3xl leading-none text-muted hover:text-ink">&times;</button>
     </div>
-    <div class="px-6 py-6">
+    <div class="flex-1 min-h-0 overflow-y-auto px-6 py-6">
       {{if .Error}}
       <div role="alert" class="mb-6 p-4 bg-danger-soft border-l-8 border-danger rounded-sm font-bold">{{.Error}}</div>
       {{end}}
@@ -27,7 +27,7 @@
                 class="font-bold underline underline-offset-4">{{t "picker.quick_exists"}}</button>
       </p>
       {{end}}
-      <form hx-post="{{if .Product.ID}}/products/{{.Product.ID}}/edit{{else if .ForLine}}/picker/quick-product{{else}}/products/new{{end}}"
+      <form id="product-form" hx-post="{{if .Product.ID}}/products/{{.Product.ID}}/edit{{else if .ForLine}}/picker/quick-product{{else}}/products/new{{end}}"
             hx-target="#form-modal" hx-swap="innerHTML"
             class="space-y-8">
 
@@ -65,7 +65,7 @@
           {{end}}
           <div>
             <label for="product-name" class="field-label">{{t "product.name"}} <span class="font-normal text-muted">{{t "common.required"}}</span></label>
-            <input type="text" id="product-name" name="name" {{if or .Product.ID (eq .Focus "name")}}autofocus{{end}} required maxlength="200"
+            <input type="text" id="product-name" name="name" {{if or (and .Product.ID (not .NewCombo)) (eq .Focus "name")}}autofocus{{end}} required maxlength="200"
                    value="{{.Product.Name}}" class="field uppercase">
           </div>
           <div>
@@ -247,22 +247,25 @@
             <span id="product-margin-hint" class="field-hint">{{t "product.margin_hint"}}</span>
           </div>
         </fieldset>
-
-        <div class="flex flex-wrap gap-3 pt-4">
-          <button type="submit" class="btn-primary">{{t "common.save"}}</button>
-          <button type="button" onclick="closeModal()" class="btn-secondary">{{t "common.cancel"}}</button>
-        </div>
       </form>
       {{/* Al editar: los componentes (si es un combo), el precio, el costo y
            los códigos de barra, fuera del <form> del producto. */}}
       {{if .Product.ID}}
       {{if eq (printf "%s" .Product.SaleType) "COMPOSITE"}}
-      {{template "product_components.gohtml" (dict "ProductID" .Product.ID "Components" .Components "Can" .Can)}}
+      {{template "product_components.gohtml" (dict "ProductID" .Product.ID "Components" .Components "Can" .Can "NewCombo" .NewCombo)}}
       {{end}}
       {{template "product_prices.gohtml" (dict "ProductID" .Product.ID "Prices" .Prices "Can" .Can "OpenPrice" .Product.OpenPrice "OpenPriceAllowed" .OpenPriceAllowed "VatNote" .VatNote)}}
       {{with .CostData}}{{template "product_costs.gohtml" .}}{{end}}
       {{template "product_codes.gohtml" (dict "ProductID" .Product.ID "Codes" .Codes)}}
       {{end}}
+    </div>
+    {{/* Guardar y Cancelar quedan fijos al pie, fuera de la zona que se
+         desplaza: se ven siempre, también al bajar hasta los códigos.
+         Guardar es del formulario del producto (form="product-form"); las
+         secciones de abajo se guardan solas. */}}
+    <div class="shrink-0 flex flex-wrap gap-3 px-6 py-4 border-t-2 border-line bg-surface">
+      <button type="submit" form="product-form" class="btn-primary">{{t "common.save"}}</button>
+      <button type="button" onclick="closeModal()" class="btn-secondary">{{t "common.cancel"}}</button>
     </div>
   </div>
 </div>

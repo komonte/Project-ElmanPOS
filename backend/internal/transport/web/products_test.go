@@ -274,6 +274,12 @@ func TestRenderProductPartials(t *testing.T) {
 		if strings.Contains(html, `id="product-components"`) {
 			t.Error("new form: the components section is only on edit")
 		}
+		// Guardar va al pie, fuera del <form> y de la zona que se desplaza:
+		// lo envía con form="product-form".
+		save := strings.Index(html, `<button type="submit" form="product-form" class="btn-primary">`)
+		if !strings.Contains(html, `<form id="product-form"`) || save < strings.Index(html, "</form>") {
+			t.Error("new form: Save is not in the fixed footer")
+		}
 		// El código interno lo genera la DB: el alta no tiene ese campo.
 		if strings.Contains(html, `name="sku"`) {
 			t.Error("new form: has an sku field")
@@ -792,5 +798,25 @@ func TestRenderProductFormCostSection(t *testing.T) {
 	}
 	if html := render(map[string]any{"Product": &model.Product{}}); strings.Contains(html, `id="product-costs"`) {
 		t.Error("new product form: has a cost section")
+	}
+}
+
+// Al crear un combo, la lista vuelve con su edición abierta para cargarle
+// los componentes; cualquier otro producto vuelve a la lista sola.
+func TestProductsListOpensNewCombo(t *testing.T) {
+	e := NewTemplateEngine()
+	render := func(data map[string]any) string {
+		var buf bytes.Buffer
+		if err := e.Render(&buf, "es", "products.gohtml", data); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+	html := render(map[string]any{"NewComboID": int64(31)})
+	if !strings.Contains(html, `hx-get="/products/31/edit?new_combo=1" hx-trigger="load"`) {
+		t.Error("new combo: the page does not open its edit form")
+	}
+	if strings.Contains(render(map[string]any{}), "new_combo") {
+		t.Error("plain list: unexpected new combo opener")
 	}
 }

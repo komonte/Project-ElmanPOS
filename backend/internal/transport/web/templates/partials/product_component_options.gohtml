@@ -1,12 +1,12 @@
 {{- /* Resultados de la búsqueda de componentes (ProductComponentsSearch).
-     Cada uno es un botón del formulario de product_components.gohtml:
-     tocarlo agrega ese producto con la cantidad escrita. Sin espacios
+     Cada uno es un botón que elige ese producto (comboPick, en
+     product_components.gohtml); después se escribe la cantidad. Sin espacios
      sueltos: si no hay nada, la lista queda vacía y :empty la oculta. */ -}}
 {{- range .Options}}
 <li>
-  <button type="submit" name="component_id" value="{{.ID}}"
+  <button type="button" data-component-id="{{.ID}}" data-component-name="{{.Name}}" onclick="comboPick(this)"
           class="block w-full text-left px-3 py-2 hover:bg-paper focus:bg-paper">
-    {{printf (t "product.component_add") .Name}} <span class="text-sm text-muted">· {{.SKU}} · {{t (printf "product.sale_type_%s" .SaleType)}}</span>
+    <span class="font-bold">{{.Name}}</span> <span class="text-sm text-muted">· {{.SKU}} · {{t (printf "product.sale_type_%s" .SaleType)}}</span>
   </button>
 </li>
 {{- end}}

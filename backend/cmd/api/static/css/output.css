@@ -368,6 +368,9 @@
   .max-h-96 {
     max-height: calc(var(--spacing) * 96);
   }
+  .min-h-0 {
+    min-height: 0px;
+  }
   .min-h-screen {
     min-height: 100vh;
   }
@@ -397,6 +400,9 @@
   }
   .max-w-28 {
     max-width: calc(var(--spacing) * 28);
+  }
+  .max-w-32 {
+    max-width: calc(var(--spacing) * 32);
   }
   .max-w-36 {
     max-width: calc(var(--spacing) * 36);
@@ -442,9 +448,6 @@
   }
   .shrink-0 {
     flex-shrink: 0;
-  }
-  .grow {
-    flex-grow: 1;
   }
   .cursor-not-allowed {
     cursor: not-allowed;

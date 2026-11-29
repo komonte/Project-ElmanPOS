@@ -14,17 +14,17 @@
 </header>
 
 {{if $.HasDifference}}
-<div id="cash-verdict" role="status" class="mb-6 p-4 max-w-3xl bg-danger-soft border-l-8 border-danger rounded-sm">
+<div id="cash-verdict" role="status" class="mb-6 p-4 bg-danger-soft border-l-8 border-danger rounded-sm">
   <p class="font-display font-bold text-2xl">{{t "cash.verdict_diff"}}</p>
   <p class="mt-1">{{t "cash.verdict_diff_hint"}}</p>
 </div>
 {{else}}
-<div id="cash-verdict" role="status" class="mb-6 p-4 max-w-3xl bg-surface border-2 border-line border-l-8 border-l-stock rounded-sm">
+<div id="cash-verdict" role="status" class="mb-6 p-4 bg-surface border-2 border-line border-l-8 border-l-stock rounded-sm">
   <p class="font-display font-bold text-2xl">{{t "cash.verdict_ok"}}</p>
 </div>
 {{end}}
 
-<table class="w-full max-w-3xl bg-surface border-2 border-line rounded-md text-lg">
+<table class="w-full bg-surface border-2 border-line rounded-md text-lg">
   <thead>
     <tr class="text-left border-b-2 border-line">
       <th scope="col" class="p-3">{{t "cash.col_method"}}</th>

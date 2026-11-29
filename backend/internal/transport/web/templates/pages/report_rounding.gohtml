@@ -12,7 +12,7 @@
   {{end}}
 </header>
 
-<section aria-label="{{t "report.summary"}}" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8 max-w-3xl">
+<section aria-label="{{t "report.summary"}}" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
   <div class="p-4 bg-surface border-2 border-line rounded-md">
     <p class="text-muted">{{t "report.rounding_amount_year"}}</p>
     <p id="rounding-total" class="font-display font-bold text-3xl xl:text-4xl tabular whitespace-nowrap">{{money .Total.Amount}}</p>
@@ -23,7 +23,7 @@
   </div>
 </section>
 
-<div class="overflow-x-auto bg-surface border-2 border-line rounded-md max-w-3xl">
+<div class="overflow-x-auto bg-surface border-2 border-line rounded-md">
   <table id="rounding-rows" class="min-w-full text-left">
     <thead class="border-b-2 border-line text-muted">
       <tr>

@@ -10,7 +10,7 @@
   <p class="mt-1 text-muted">{{formatTime .ReceivedAt}} · {{t "purchase.received_by"}} {{who .ReceivedByName}}</p>
 </header>
 
-<div id="invoice-state" role="status" class="mb-6 p-4 max-w-3xl rounded-sm border-l-8 {{if .Unpriced}}bg-danger-soft border-danger{{else}}bg-paper border-stock{{end}}">
+<div id="invoice-state" role="status" class="mb-6 p-4 rounded-sm border-l-8 {{if .Unpriced}}bg-danger-soft border-danger{{else}}bg-paper border-stock{{end}}">
   <p class="font-bold">{{if .Unpriced}}{{if eq .Unpriced 1}}{{t "purchase.unpriced_one"}}{{else}}{{printf (t "purchase.unpriced") .Unpriced}}{{end}}{{else}}✓ {{t "purchase.priced_all"}}{{end}}</p>
   <p class="text-muted">{{t "price.states_hint"}}</p>
 </div>

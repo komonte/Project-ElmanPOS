@@ -9,15 +9,16 @@
 </header>
 
 {{if .Error}}
-<div role="alert" class="mb-6 p-4 bg-danger-soft border-l-8 border-danger rounded-sm font-bold max-w-3xl">{{.Error}}</div>
+<div role="alert" class="mb-6 p-4 bg-danger-soft border-l-8 border-danger rounded-sm font-bold">{{.Error}}</div>
 {{end}}
 {{if .Saved}}
-<div id="settings-saved" role="status" class="mb-6 p-4 bg-surface border-l-8 border-stock rounded-sm font-bold max-w-3xl">{{t "settings.saved"}}</div>
+<div id="settings-saved" role="status" class="mb-6 p-4 bg-surface border-l-8 border-stock rounded-sm font-bold">{{t "settings.saved"}}</div>
 {{end}}
 
 {{with .Settings}}
+<div class="grid gap-6 xl:grid-cols-2 items-start">
 <section id="settings-startup" aria-labelledby="startup-heading"
-         class="max-w-3xl p-5 bg-surface border-2 {{if .StartupMode}}border-tag-deep{{else}}border-line{{end}} rounded-md">
+         class="p-5 bg-surface border-2 {{if .StartupMode}}border-tag-deep{{else}}border-line{{end}} rounded-md">
   <h2 id="startup-heading" class="font-display font-bold text-3xl leading-none">{{t "settings.startup_title"}}</h2>
   <p class="mt-3 text-muted">{{t "settings.startup_hint"}}</p>
   <p id="startup-state" data-on="{{if .StartupMode}}true{{else}}false{{end}}" class="mt-4 text-lg font-bold">
@@ -38,7 +39,7 @@
 
 {{/* Redondeo en efectivo (0024): el múltiplo, de una lista fija. */}}
 <section id="settings-rounding" aria-labelledby="rounding-heading"
-         class="mt-6 max-w-3xl p-5 bg-surface border-2 border-line rounded-md">
+         class="p-5 bg-surface border-2 border-line rounded-md">
   <h2 id="rounding-heading" class="font-display font-bold text-3xl leading-none">{{t "settings.rounding_title"}}</h2>
   <p class="mt-3 text-muted">{{t "settings.rounding_hint"}}</p>
   <form method="post" action="/settings/cash-rounding" class="mt-5 flex flex-wrap items-end gap-3">
@@ -54,5 +55,6 @@
     <button type="submit" id="rounding-save" class="btn-primary">{{t "common.save"}}</button>
   </form>
 </section>
+</div>
 {{end}}
 {{end}}

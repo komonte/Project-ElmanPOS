@@ -37,10 +37,10 @@
 </section>
 
 {{if .Open}}
-<p id="report-open" role="status" class="mb-4 p-4 max-w-3xl bg-paper border-l-8 border-tag rounded-sm">{{t "report.open_session"}}</p>
+<p id="report-open" role="status" class="mb-4 p-4 bg-paper border-l-8 border-tag rounded-sm">{{t "report.open_session"}}</p>
 {{end}}
 {{if not .Margin.NoCost.IsZero}}
-<p id="report-no-cost" role="status" class="mb-4 p-4 max-w-3xl bg-paper border-l-8 border-tag rounded-sm">{{printf (t "report.no_cost") (money .Margin.NoCost)}}</p>
+<p id="report-no-cost" role="status" class="mb-4 p-4 bg-paper border-l-8 border-tag rounded-sm">{{printf (t "report.no_cost") (money .Margin.NoCost)}}</p>
 {{end}}
 <p class="mb-6 text-muted max-w-3xl">{{t "report.margin_hint"}}</p>
 

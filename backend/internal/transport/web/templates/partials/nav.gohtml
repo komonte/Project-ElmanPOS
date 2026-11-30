@@ -20,6 +20,9 @@
       {{end}}
       <a href="/" {{if eq .Section "dashboard"}}aria-current="page"{{end}}
          class="shrink-0 flex items-center gap-2 px-3 py-2 rounded-sm whitespace-nowrap border-l-4 {{if eq .Section "dashboard"}}border-tag bg-white/10 text-white font-bold{{else}}border-transparent text-white/75 hover:text-white hover:bg-white/5{{end}}">{{t "nav.dashboard"}}</a>
+      {{/* Stock: todos lo ven (cuánto quedó de algo), también la caja. */}}
+      <a href="/stock" {{if eq .Section "stock"}}aria-current="page"{{end}}
+         class="shrink-0 flex items-center gap-2 px-3 py-2 rounded-sm whitespace-nowrap border-l-4 {{if eq .Section "stock"}}border-tag bg-white/10 text-white font-bold{{else}}border-transparent text-white/75 hover:text-white hover:bg-white/5{{end}}">{{t "nav.stock"}}</a>
       {{if can .Can "catalog"}}
     <p class="nav-group hidden md:block">{{t "nav.group_catalog"}}</p>
       <a href="/products" {{if eq .Section "products"}}aria-current="page"{{end}}

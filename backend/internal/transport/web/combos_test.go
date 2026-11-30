@@ -58,15 +58,39 @@ func TestRenderProductComponents(t *testing.T) {
 			t.Error("the stock clerk must not change the recipe")
 		}
 	})
+	t.Run("three steps: picked product, quantity and Add", func(t *testing.T) {
+		html := render(t, "product_components.gohtml", adminCan, map[string]any{"ProductID": int64(9), "Components": comps})
+		mustHave(t, html, `type="hidden" id="product-component-id" name="component_id"`,
+			`id="product-component-picked" hidden`, `<button type="submit" class="btn-primary">Agregar</button>`)
+		if strings.Contains(html, "data-new-combo") || strings.Contains(html, "autofocus") {
+			t.Error("an existing combo: no new-combo notice and no autofocus")
+		}
+	})
+	t.Run("a combo just created: notice and cursor in the search", func(t *testing.T) {
+		html := render(t, "product_components.gohtml", adminCan, map[string]any{"ProductID": int64(9), "NewCombo": true})
+		mustHave(t, html, "data-new-combo", "Combo creado", "autofocus")
+	})
+	t.Run("a combo just created: the name does not take the cursor", func(t *testing.T) {
+		html := render(t, "product_form.gohtml", adminCan, map[string]any{"Product": &model.Product{ID: 9, Name: "ATADO",
+			SaleType: model.SaleTypeComposite}, "SaleTypes": model.SaleTypes, "MeasureUnits": model.MeasureUnits, "NewCombo": true})
+		search := strings.Index(html, `id="product-component-search"`)
+		if n := strings.Count(html, "autofocus"); n != 1 || search < 0 || !strings.Contains(html[search:], "autofocus") {
+			t.Errorf("want one autofocus, in the component search; got %d", n)
+		}
+	})
 	t.Run("empty combo and an error keep the quantity", func(t *testing.T) {
 		html := render(t, "product_components.gohtml", adminCan, map[string]any{"ProductID": int64(9),
 			"ComponentError": "Un combo no puede ir dentro de otro combo.", "QuantityValue": "20"})
 		mustHave(t, html, "todavía no tiene componentes", `role="alert"`, "dentro de otro combo", `value="20"`)
 	})
-	t.Run("search options are buttons of the form", func(t *testing.T) {
+	t.Run("search options pick the product, they do not submit", func(t *testing.T) {
 		html := render(t, "product_component_options.gohtml", adminCan, map[string]any{"Query": "sue",
 			"Options": []*model.Product{{ID: 10, SKU: "000010", Name: "CIGARRILLO SUELTO", SaleType: model.SaleTypeUnit}}})
-		mustHave(t, html, `type="submit" name="component_id" value="10"`, "Agregar CIGARRILLO SUELTO", "Por unidad")
+		mustHave(t, html, `type="button" data-component-id="10" data-component-name="CIGARRILLO SUELTO" onclick="comboPick(this)"`,
+			"CIGARRILLO SUELTO", "Por unidad")
+		if strings.Contains(html, `type="submit"`) {
+			t.Error("a search result must only pick the product")
+		}
 		none := render(t, "product_component_options.gohtml", adminCan, map[string]any{"Query": "zzz"})
 		mustHave(t, none, "No hay productos")
 	})

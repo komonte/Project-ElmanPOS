@@ -515,6 +515,11 @@ func (h *WebHandler) ProductsList(w http.ResponseWriter, r *http.Request) {
 	if code, err := model.NormalizeBarcode(r.URL.Query().Get("new_code")); err == nil {
 		data["NewCode"] = code
 	}
+	// Recién creado un combo: abre su edición para cargarle los componentes
+	// (ProductsCreate). Un id mal escrito se ignora.
+	if id, err := strconv.ParseInt(r.URL.Query().Get("new_combo"), 10, 64); err == nil && id > 0 {
+		data["NewComboID"] = id
+	}
 	h.render(w, r, "products.gohtml", data)
 }
 
@@ -542,11 +547,20 @@ func (h *WebHandler) ProductsCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderProductForm(w, r, product, h.tr(r, errKey))
 		return
 	}
-	if _, err := h.createProduct.Create(r.Context(), req); err != nil {
+	created, err := h.createProduct.Create(r.Context(), req)
+	if err != nil {
 		h.renderProductForm(w, r, product, h.errMsg(r, err))
 		return
 	}
 
+	// Un combo sin componentes no se vende, y los componentes se cargan
+	// en la edición (necesitan el producto ya creado): la lista vuelve con
+	// la edición del combo abierta.
+	if created.SaleType == model.SaleTypeComposite {
+		w.Header().Set("HX-Redirect", fmt.Sprintf("/products?new_combo=%d", created.ID))
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	w.Header().Set("HX-Redirect", "/products")
 	w.WriteHeader(http.StatusOK)
 }
@@ -573,7 +587,7 @@ func (h *WebHandler) newProductRequest(r *http.Request, product *model.Product) 
 	return req, ""
 }
 
-// ProductsEditForm handles GET /products/{id}/edit
+// ProductsEditForm handles GET /products/{id}/edit[?new_combo=1]
 func (h *WebHandler) ProductsEditForm(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -587,7 +601,11 @@ func (h *WebHandler) ProductsEditForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.renderProductForm(w, r, product, "")
+	data := h.productFormData(r, product, "")
+	// new_combo=1: viene del alta de un combo. Avisa que falta cargarle lo
+	// que lleva y deja el cursor en el buscador de componentes.
+	data["NewCombo"] = r.URL.Query().Get("new_combo") == "1"
+	h.renderPartial(w, r, "product_form.gohtml", data)
 }
 
 // ProductsUpdate handles POST /products/{id}/edit

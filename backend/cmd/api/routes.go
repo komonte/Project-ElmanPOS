@@ -189,6 +189,9 @@ func webRoutes(h *web.WebHandler) []route {
 		{"GET /reports/rounding", reports, h.ReportsRounding},
 		// Reposición y vencimientos: el admin y el repositor.
 		{"GET /reports/restock", stock, h.ReportsRestock},
+		// Stock: cuánto hay, para todos. Costos y ganancia solo con prices
+		// (lo decide StockPage).
+		{"GET /stock", loggedIn, h.StockPage},
 		{"GET /reports/expiring", stock, h.ReportsExpiring},
 		{"GET /reports/unstocked", stock, h.ReportsUnstocked},
 		// Códigos cobrados como artículo sin registrar: quien da de alta.

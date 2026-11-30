@@ -40,33 +40,69 @@
   {{end}}
 
   {{if can .Can "combos"}}
-  {{/* Cada resultado de la búsqueda es un botón de este formulario
-       (name=component_id): tocarlo agrega ese producto con la cantidad
-       escrita. Enter en la búsqueda busca, no envía (el escáner manda un
-       Enter después del código). */}}
+  {{/* Tres pasos, como los códigos de barra: buscar, tocar el producto (queda
+       elegido en component_id y la lista se cierra) y escribir la cantidad
+       con Agregar al lado. Enter en la búsqueda busca, no envía (el escáner
+       manda un Enter después del código); Enter en la cantidad agrega.
+       .NewCombo: el combo se acaba de crear (ProductsCreate): avisa y el
+       cursor va al buscador. */}}
+  {{if .NewCombo}}
+  <div role="status" data-new-combo class="p-4 bg-paper border-l-8 border-tag rounded-sm font-bold">{{t "product.components_new_combo"}}</div>
+  {{end}}
   <form hx-post="/products/{{.ProductID}}/components" hx-target="#product-components" hx-swap="outerHTML"
-        class="space-y-3">
-    <div class="flex flex-wrap items-end gap-3">
-      <div class="grow">
-        <label for="product-component-search" class="field-label">{{t "product.component_search"}}</label>
-        <input type="search" id="product-component-search" name="q" autocomplete="off" maxlength="100"
-               aria-describedby="product-component-search-hint"
-               hx-get="/products/{{.ProductID}}/components/search" hx-target="#product-component-options" hx-swap="innerHTML"
-               hx-trigger="input changed delay:300ms, search, keydown[key=='Enter']"
-               onkeydown="if (event.key === 'Enter') event.preventDefault()"
-               class="field">
-        <span id="product-component-search-hint" class="field-hint">{{t "product.component_search_hint"}}</span>
-      </div>
-      <div>
-        <label for="product-component-qty" class="field-label">{{t "product.component_quantity"}}</label>
+        class="space-y-4">
+    <input type="hidden" id="product-component-id" name="component_id">
+    <div id="product-component-search-box">
+      <label for="product-component-search" class="field-label">{{t "product.component_search"}}</label>
+      <input type="search" id="product-component-search" name="q" autocomplete="off" maxlength="100"
+             aria-describedby="product-component-search-hint"
+             hx-get="/products/{{.ProductID}}/components/search" hx-target="#product-component-options" hx-swap="innerHTML"
+             hx-trigger="input changed delay:300ms, search, keydown[key=='Enter']"
+             onkeydown="if (event.key === 'Enter') event.preventDefault()"
+             {{if .NewCombo}}autofocus{{end}} class="field">
+      <span id="product-component-search-hint" class="field-hint">{{t "product.component_search_hint"}}</span>
+      <ul id="product-component-options" class="mt-2 border-2 border-line rounded-md divide-y-2 divide-line empty:hidden"></ul>
+    </div>
+    <div id="product-component-picked" hidden
+         class="flex items-center justify-between gap-3 px-4 py-3 bg-paper border-2 border-tag rounded-md">
+      <span><span class="text-sm text-muted">{{t "product.component_picked"}}</span>
+        <span data-picked-name class="block font-bold"></span></span>
+      <button type="button" onclick="comboUnpick()"
+              class="px-2 py-1 font-bold underline underline-offset-4">{{t "product.component_change"}}</button>
+    </div>
+    <div>
+      <label for="product-component-qty" class="field-label">{{t "product.component_quantity"}}</label>
+      <div class="flex items-center gap-3">
         <input type="text" id="product-component-qty" name="quantity" inputmode="decimal" autocomplete="off" required
                aria-describedby="product-component-qty-hint" value="{{.QuantityValue}}"
-               class="field max-w-40 tabular">
+               class="field max-w-32 tabular">
+        <button type="submit" class="btn-primary">{{t "product.component_add_button"}}</button>
       </div>
+      <span id="product-component-qty-hint" class="field-hint">{{t "product.component_quantity_hint"}}</span>
     </div>
-    <span id="product-component-qty-hint" class="field-hint">{{t "product.component_quantity_hint"}}</span>
-    <ul id="product-component-options" class="border-2 border-line rounded-md divide-y-2 divide-line empty:hidden"></ul>
   </form>
+  <script>
+    // Tocar un resultado lo deja elegido; "Cambiar" vuelve a la búsqueda.
+    function comboPick(btn) {
+      document.getElementById('product-component-id').value = btn.dataset.componentId;
+      const picked = document.getElementById('product-component-picked');
+      picked.querySelector('[data-picked-name]').textContent = btn.dataset.componentName;
+      picked.hidden = false;
+      document.getElementById('product-component-search-box').hidden = true;
+      document.getElementById('product-component-options').innerHTML = '';
+      const qty = document.getElementById('product-component-qty');
+      qty.focus();
+      qty.select();
+    }
+    function comboUnpick() {
+      document.getElementById('product-component-id').value = '';
+      document.getElementById('product-component-picked').hidden = true;
+      document.getElementById('product-component-search-box').hidden = false;
+      const search = document.getElementById('product-component-search');
+      search.value = '';
+      search.focus();
+    }
+  </script>
   {{else}}
   <p class="text-sm text-muted">{{t "product.components_admin_only"}}</p>
   {{end}}

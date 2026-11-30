@@ -47,6 +47,7 @@ var pageFiles = []string{
 	"templates/pages/report_cash.gohtml",
 	"templates/pages/report_rounding.gohtml",
 	"templates/pages/report_restock.gohtml",
+	"templates/pages/stock.gohtml",
 	"templates/pages/report_expiring.gohtml",
 	"templates/pages/purchase_history.gohtml",
 	"templates/pages/purchase_invoice.gohtml",
@@ -102,6 +103,7 @@ var partialFiles = []string{
 	"templates/partials/user_password.gohtml",
 	"templates/partials/report_period.gohtml",
 	"templates/partials/priced_table.gohtml",
+	"templates/partials/stock_table.gohtml",
 }
 
 type TemplateEngine struct {

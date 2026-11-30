@@ -36,12 +36,12 @@ It is a single Go binary that serves server-rendered pages to the store's PC and
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/cash-close.png" alt="Closing the register: counted cash against expected, with the difference"></td>
+    <td><img src="docs/screenshots/cash-close.png" alt="Register close: what was counted against what was expected, per payment method"></td>
     <td><img src="docs/screenshots/stock.png" alt="The stock page, valued at cost and at sale price"></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/sales-report.png" alt="Sales report by day and payment method"></td>
-    <td><img src="docs/screenshots/count-review.png" alt="Reviewing a stock count before confirming it"></td>
+    <td><img src="docs/screenshots/sales-report.png" alt="Sales report for the last 7 days, by payment method"></td>
+    <td><img src="docs/screenshots/restock.png" alt="Restock list: products at their reorder point, grouped by supplier"></td>
   </tr>
 </table>
 

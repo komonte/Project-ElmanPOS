@@ -441,3 +441,42 @@ func (s *ReportStore) CashRoundingByBucket(ctx context.Context, buckets []time.T
 	}
 	return out, rows.Err()
 }
+
+// Stock devuelve los productos activos con stock propio (sin combos ni
+// artículos sin registrar), por nombre, con su stock de todos los locales,
+// el costo promedio y el precio vigentes y la tasa de IVA de su categoría.
+// q filtra por nombre, código interno o código de barras (vacío: todos).
+func (s *ReportStore) Stock(ctx context.Context, q string) ([]model.StockRow, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		WITH bal AS (
+			SELECT product_id, SUM(quantity) AS q FROM stock_balances GROUP BY product_id
+		)
+		SELECT p.id, p.sku, p.name, COALESCE(b.name, ''), p.sale_type, COALESCE(bal.q, 0), p.reorder_point,
+		       EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id),
+		       (SELECT c.avg_cost FROM product_costs c WHERE c.product_id = p.id ORDER BY c.valid_from DESC LIMIT 1),
+		       (SELECT pr.unit_price FROM prices pr WHERE pr.product_id = p.id ORDER BY pr.valid_from DESC LIMIT 1),
+		       t.rate
+		FROM products p
+		JOIN categories cat ON cat.id = p.category_id
+		JOIN taxes t ON t.id = cat.tax_id
+		LEFT JOIN brands b ON b.id = p.brand_id
+		LEFT JOIN bal ON bal.product_id = p.id
+		WHERE p.is_active AND p.sale_type <> 'COMPOSITE' AND NOT p.open_price
+		  AND ($1 = '' OR p.name ILIKE '%' || $1 || '%' OR p.sku ILIKE '%' || $1 || '%'
+		    OR EXISTS (SELECT 1 FROM product_codes pc WHERE pc.product_id = p.id AND pc.code = $1))
+		ORDER BY p.name, p.id;`, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.StockRow
+	for rows.Next() {
+		var r model.StockRow
+		if err := rows.Scan(&r.ProductID, &r.SKU, &r.Name, &r.Brand, &r.SaleType, &r.OnHand, &r.ReorderPoint,
+			&r.Moved, &r.AvgCost, &r.Price, &r.VatRate); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

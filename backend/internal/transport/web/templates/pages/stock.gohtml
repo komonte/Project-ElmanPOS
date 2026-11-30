@@ -1,0 +1,31 @@
+{{define "content"}}
+{{/* Stock (StockPage): cuánto hay de cada producto. El buscador y el
+     filtro piden solo la tabla (stock_table.gohtml). El buscador arranca con
+     el foco: se puede escanear directo. */}}
+<header class="mb-6">
+  <h1 class="shelf-title">{{t "stock.title"}}</h1>
+  <p class="mt-4 text-lg text-muted max-w-2xl">{{if .Money}}{{t "stock.hint_money"}}{{else}}{{t "stock.hint"}}{{end}}</p>
+</header>
+
+<form hx-get="/stock" hx-target="#stock-table" hx-swap="innerHTML"
+      hx-trigger="input changed delay:300ms from:#stock-search, search from:#stock-search, change from:#stock-filter, submit"
+      onsubmit="event.preventDefault()" class="mb-4 flex flex-wrap items-end gap-3">
+  <div class="grow max-w-md">
+    <label for="stock-search" class="sr-only">{{t "stock.search"}}</label>
+    <input id="stock-search" type="search" name="q" value="{{.Query}}" autofocus autocomplete="off"
+           placeholder="{{t "stock.search"}}" onkeyup="if (event.key === 'Enter') this.select();" class="field">
+  </div>
+  <div>
+    <label for="stock-filter" class="field-label">{{t "stock.filter"}}</label>
+    <select id="stock-filter" name="filter" class="field">
+      <option value="" {{if eq .Filter ""}}selected{{end}}>{{t "stock.filter_all"}}</option>
+      <option value="out" {{if eq .Filter "out"}}selected{{end}}>{{t "stock.filter_out"}}</option>
+      <option value="low" {{if eq .Filter "low"}}selected{{end}}>{{t "stock.filter_low"}}</option>
+    </select>
+  </div>
+</form>
+
+<div id="stock-table">
+  {{template "stock_table.gohtml" .}}
+</div>
+{{end}}

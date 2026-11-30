@@ -16,7 +16,7 @@
 </nav>
 
 {{with .Report}}
-<section aria-label="{{t "report.summary"}}" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8 max-w-3xl">
+<section aria-label="{{t "report.summary"}}" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
   <div class="p-4 bg-surface border-2 border-line rounded-md">
     <p class="text-muted">{{t "report.expired"}}</p>
     <p id="report-expired-value" class="font-display font-bold text-3xl xl:text-4xl tabular whitespace-nowrap {{if .Expired}}text-danger{{end}}">{{money .ExpiredValue}}</p>

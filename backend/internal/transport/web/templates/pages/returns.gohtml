@@ -7,10 +7,10 @@
 </header>
 
 {{with .Done}}
-<div id="return-done" role="status" class="mb-6 p-4 bg-surface border-2 border-line border-l-8 border-l-stock rounded-md max-w-3xl font-bold text-xl">{{.}}</div>
+<div id="return-done" role="status" class="mb-6 p-4 bg-surface border-2 border-line border-l-8 border-l-stock rounded-md font-bold text-xl">{{.}}</div>
 {{end}}
 {{if .Error}}
-<div role="alert" class="mb-6 p-4 bg-danger-soft border-l-8 border-danger rounded-sm font-bold max-w-3xl">{{.Error}}</div>
+<div role="alert" class="mb-6 p-4 bg-danger-soft border-l-8 border-danger rounded-sm font-bold">{{.Error}}</div>
 {{end}}
 
 <form method="get" action="/returns" class="mb-8 flex flex-wrap items-end gap-3">
@@ -24,7 +24,7 @@
 
 {{with .View}}{{$v := .}}
 {{if eq .Sale.Status "VOIDED"}}
-<p class="p-4 bg-danger-soft border-l-8 border-danger rounded-sm font-bold max-w-3xl">{{t "return.voided"}}</p>
+<p class="p-4 bg-danger-soft border-l-8 border-danger rounded-sm font-bold">{{t "return.voided"}}</p>
 {{else}}
 <form id="return-form" method="post" action="/returns" class="space-y-6"
       data-ratio="{{if .Sale.Subtotal.IsPositive}}{{.Sale.Total.Div .Sale.Subtotal}}{{else}}1{{end}}" data-left="{{.Left}}" data-confirm="{{t "return.confirm"}}">
@@ -63,7 +63,7 @@
   </div>
   <p class="field-hint">{{t "return.restock_hint"}}</p>
 
-  <div class="max-w-3xl space-y-3">
+  <div class="space-y-3">
     <p class="text-2xl">{{t "return.total"}}: <span id="return-total" class="font-bold tabular">$ 0,00</span></p>
     <div id="return-pays" class="space-y-2">
       <div class="flex flex-wrap items-end gap-2" data-pay>

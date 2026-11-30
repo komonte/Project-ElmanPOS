@@ -6,7 +6,7 @@
   <p class="mt-4 text-lg text-muted max-w-2xl">{{t "debtors.hint"}}</p>
 </header>
 
-<section class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8 max-w-3xl">
+<section class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
   <div class="p-4 bg-surface border-2 border-line rounded-md">
     <p class="text-muted">{{t "debtors.total"}}</p>
     <p id="debtors-total" class="font-display font-bold text-4xl tabular whitespace-nowrap">{{money .Total}}</p>
@@ -45,6 +45,6 @@
   </table>
 </div>
 {{else}}
-<p id="debtors-empty" class="p-6 bg-surface border-2 border-line rounded-md text-lg text-muted max-w-3xl">{{t "debtors.empty"}}</p>
+<p id="debtors-empty" class="p-6 bg-surface border-2 border-line rounded-md text-lg text-muted">{{t "debtors.empty"}}</p>
 {{end}}
 {{end}}

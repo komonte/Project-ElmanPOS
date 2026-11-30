@@ -15,7 +15,7 @@
 <div role="alert" class="mb-6 p-4 bg-danger-soft border-l-8 border-danger rounded-sm font-bold">{{.Error}}</div>
 {{end}}
 {{with .Refund}}
-<div id="cash-refund" role="status" class="mb-6 p-4 bg-surface border-l-8 border-tag rounded-sm font-bold text-lg max-w-3xl">{{.}}</div>
+<div id="cash-refund" role="status" class="mb-6 p-4 bg-surface border-l-8 border-tag rounded-sm font-bold text-lg">{{.}}</div>
 {{end}}
 
 {{with .State}}
@@ -32,7 +32,7 @@
   {{end}}
 </section>
 {{else if .Session}}
-<section id="cash-open" class="p-6 border-2 border-line border-l-8 border-l-tag rounded-md bg-surface max-w-2xl space-y-2">
+<section id="cash-open" class="p-6 border-2 border-line border-l-8 border-l-tag rounded-md bg-surface space-y-2">
   <h2 class="font-display font-bold text-2xl">{{printf (t "cash.open_title") .Register.Name}}</h2>
   <p>{{printf (t "cash.open_since") (formatTime .Session.OpenedAt)}}</p>
   {{with .Session.OpenedByName}}<p id="cash-opened-by">{{t "cash.opened_by"}} <span class="font-bold">{{.}}</span></p>{{end}}
@@ -44,7 +44,7 @@
      tachada, con su motivo. El ticket se reimprime en otra pestaña.
      "Anular" abre debajo de la fila el motivo y "Confirmar anulación", que
      pide confirmar antes de mandar. */}}
-<section id="cash-sales" class="mt-8 max-w-3xl">
+<section id="cash-sales" class="mt-8">
   <h2 class="font-display font-bold text-2xl mb-3">{{t "cash.sales_title"}}</h2>
   {{if not $.Sales}}
   <p id="cash-sales-empty" class="text-muted">{{t "cash.sales_none"}}</p>

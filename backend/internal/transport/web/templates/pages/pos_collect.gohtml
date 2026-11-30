@@ -11,11 +11,11 @@
 </header>
 
 {{if .Error}}
-<div role="alert" class="mb-6 p-4 bg-danger-soft border-l-8 border-danger rounded-sm font-bold max-w-3xl">{{.Error}}</div>
+<div role="alert" class="mb-6 p-4 bg-danger-soft border-l-8 border-danger rounded-sm font-bold">{{.Error}}</div>
 {{end}}
 
 {{with .Done}}
-<div id="collect-done" role="status" class="mb-6 p-4 bg-surface border-2 border-line border-l-8 border-l-stock rounded-md max-w-3xl space-y-1">
+<div id="collect-done" role="status" class="mb-6 p-4 bg-surface border-2 border-line border-l-8 border-l-stock rounded-md space-y-1">
   <p class="font-display font-bold text-2xl">{{printf (t "collect.done") (money .Payment.Amount) .Customer.Name}}</p>
   {{if .Change.IsPositive}}<p class="text-xl">{{t "pos.change"}}: <span class="font-bold tabular">{{money .Change}}</span></p>{{end}}
   <p>{{if .Debt.IsPositive}}{{printf (t "collect.still_owes") (money .Debt)}}{{else}}{{t "collect.paid_off"}}{{end}}</p>
@@ -23,7 +23,7 @@
 {{end}}
 
 {{if .Customer}}
-<section id="collect-form" class="max-w-3xl p-5 bg-surface border-2 border-line rounded-md space-y-4">
+<section id="collect-form" class="p-5 bg-surface border-2 border-line rounded-md space-y-4">
   <div class="flex flex-wrap items-baseline justify-between gap-2">
     <h2 class="font-display font-bold text-3xl">{{.Customer.Name}}</h2>
     <a href="/pos/collect" class="font-bold underline underline-offset-4">{{t "pos.customer_change"}}</a>
@@ -56,7 +56,7 @@
   {{end}}
 </section>
 {{else}}
-<section class="max-w-3xl">
+<section>
   <label for="collect-q" class="field-label">{{t "collect.search"}}</label>
   <input type="search" id="collect-q" name="q" autocomplete="off" autofocus class="field"
          hx-get="/pos/collect/customers" hx-target="#collect-options" hx-swap="innerHTML"

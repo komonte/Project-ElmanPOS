@@ -289,7 +289,7 @@ Reports (R-XX) are **computed by queries** — nothing is stored. Conventions re
 - **Actor / Role:** Admin only (permission `void`, F-13; voids are sensitive, **NFR-03**): a cashier does not see "Void" and the server answers 403. Who voided goes in the `performed_by` of the `RETURN` movements and the `audit_log.user_id`, with the required reason.
 - **Trigger:** A sale charged today must be entirely undone (charged twice, wrong product, the customer changed their mind).
 - **Preconditions:**
-  - The register has an `OPEN` session, and the sale belongs to **that** session. A sale of a closed session is not voided: its money was already counted in that close (F-12), and its cash audit must never change. Undoing it is a return with its own cash movement (§7).
+  - The register has an `OPEN` session, and the sale belongs to **that** session. A sale of a closed session is not voided: its money was already counted in that close (F-12), and its cash audit must never change. Undoing it is a return (F-08b), with its money out of the current session.
   - Sale `status = 'COMPLETED'`.
   - A reason: trimmed, not blank, up to 300 characters (`model.ValidateVoidReason`).
 - **Business flow** (`/cash` with the register open, "Sales of this register"):
@@ -324,7 +324,7 @@ Reports (R-XX) are **computed by queries** — nothing is stored. Conventions re
   - Void after a stock count (F-09) confirmed → stock is restored and the next count picks it up; no special handling.
   - A sale that sold a batch to zero → the batch has stock again and is no longer `is_consumed`.
   - Void while the register is being closed → the void waits for the close or the close waits for the void (both lock the session first); in either order the cash audit is consistent.
-  - Partial returns (refund a single line) → **deferred** (§7). v1 is all-or-nothing void.
+  - Partial returns (refund a single line) and returns of a past sale → F-08b. A void is always the whole sale, in the open session.
 
 
 ### F-08b: Returns (devoluciones)
@@ -506,7 +506,7 @@ Also the **initial inventory**: the stock already on the shelves when the system
 - **Safe `next`** (`transport.SafeNext`): only a path of this site — starts with one `/`, not `//other.site` or `/\other.site` (browsers read both as another site), no line breaks, not `/login`. Anything else goes to `/`. A link built to send someone to another site after logging in does nothing.
 - **The cookie** `elman_session`: `HttpOnly` (the page's JavaScript cannot read it), `SameSite=Lax`, `Path=/`, `Max-Age` until the session expires, and `Secure` when the server runs HTTPS.
 - **CSRF:** `http.NewCrossOriginProtection()` (Go's standard library) rejects with 403 any `POST`/`PUT`/`DELETE`… that the browser says comes from another site (`Sec-Fetch-Site`, `Origin`): a hidden form on another page cannot log out, void or sell with the store's cookie. Middleware chain, outside in: `Locale(CrossOrigin(Auth(CORS(mux))))`.
-- **HTTPS:** the store's network is shared with the household and guests, so the password must not travel in clear text. The server serves HTTPS by itself with `TLS_CERT_FILE` and `TLS_KEY_FILE` (both or neither, loaded at start, TLS 1.2+), with a certificate made by `mkcert`; `LISTEN_HOST=127.0.0.1` keeps the app off the network if only the store's PC uses it. Steps in the README, §5.
+- **HTTPS:** the store's network is not used only by the app, so the password must not travel in clear text. The server serves HTTPS by itself with `TLS_CERT_FILE` and `TLS_KEY_FILE` (both or neither, loaded at start, TLS 1.2+), with a certificate made by `mkcert`; `LISTEN_HOST=127.0.0.1` keeps the app off the network if only the store's PC uses it. Steps in the README, §5.
 - **Setting a password** (`elmanpos passwd <username>`, or `make passwd U=<username>`; `auth.SetPassword`): runs on the store's PC, asks twice without showing it (or reads two lines from a pipe), and checks 8 characters to 72 bytes (bcrypt's limit). If they do not match, nothing changes. In one transaction: saves the bcrypt hash (cost 12), **deletes all the user's sessions** (whoever knew the old password is out at once) and writes `audit_log` (`users`, `PASSWORD`, `user_id NULL`: nobody is logged in). It also clears the lockout. It stays as the way in when no admin can log in (the first login, or a forgotten admin password); everything else is on the users page.
 - **Users page** (`/users`, permission `users`, Admin only; `usecase/users`, `web/users.go`):
   - **List:** every user, active first, then by name; inactive ones in grey. Name, username, role, status. The Admin's own row says "(you)".
@@ -627,8 +627,7 @@ Also the **initial inventory**: the stock already on the shelves when the system
 ## 7. Explicitly Deferred (not supported in v1)
 
 The following are intentionally **out of scope** and must not be assumed to work:
-- **Partial returns** (refund of a single line item) — v1 is full void only (F-08).
-- **Voiding sales of a closed session / returns on another day** — F-08 only voids sales of the open session, so a closed cash audit never changes. A return of a past sale needs its own flow with a **cash movement** in the current session (money out of today's drawer), plus the stock return.
+- **Voiding sales of a closed session** — F-08 only voids sales of the open session, so a closed cash audit never changes. A past sale is undone with a return (F-08b, partial or full), which takes the money out of the current session.
 - **"Own session" for the cashier** — a cashier closes whichever session is open and sees any closed summary (one register, shared at shift change). `opened_by` and `closed_by` are now recorded, so it can be limited later if needed.
 - **The margin of a product** — `products.margin_percent` is in the product form, so a Stock Clerk can change it. It only changes the *suggested* price; the price itself stays Admin only.
 - **Persistent lockout** — the 5-failure lockout (F-13) lives in memory: restarting the server forgets it.
@@ -638,6 +637,5 @@ The following are intentionally **out of scope** and must not be assumed to work
 - **Promotions / rule-based discounts** — only a header-level `discount_amount` is supported.
 - **AFIP electronic invoicing** — internal tickets only.
 - **GS1 scale barcode decoding** — manual weight entry only (F-10).
-- **Selling combos (`COMPOSITE`)** — F-07 rejects them. Pending: expand the components into one `sale_item` each, with their own price share, stock check and FIFO allocation.
 - **Storing the change / cash tendered** — not stored (F-07); the ticket shows it only right after charging.
 - **Scheduled prices** — a price always takes effect when it is saved (F-03). Supporting a future `valid_from` needs the "current price" reads to filter `valid_from <= now()`.

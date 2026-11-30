@@ -1,41 +1,120 @@
-# Elman-U POS - High concurrency Point of Sale & Inventory Management built in Go and PostgreSQL
+# ElmanPOS
 
-# Context & Motivation
+**Point of sale and stock control for a real corner store in Argentina, built with Go, PostgreSQL and htmx.**
 
-This project was born out of a real-world need: streamlining inventory control, price updating, and cashier auditing for a high-turnover local minimarket (my father's convenience store in Argentina).
+My father runs a small, busy minimarket. He needed a till that scans fast, never lets the stock drift from what was actually sold, and tells him at the end of the day whether the cash in the drawer adds up. Off-the-shelf options were either too expensive or did not fit how a neighbourhood *almacén* works, with sales on account (*fiado*), cigarettes sold by the unit, cheese sold by weight, and an inflation rate that changes prices every week. So I built one.
 
-Rather than building a synthetic demo app, **Elman POS** was engineered to handle production-grade constraints: fast barcode scanning, atomic sales processing to prevent stock mismatch, and ingestion of national retail datasets (70,000+ EAN-13 items).
+It is a single Go binary that serves server-rendered pages to the store's PC and to any phone or tablet on the local network. It is not a demo: it is going into use at the store.
 
-## 1. Business Purpose
-- This system is designed to solve high-rotation inventory control, expiration date tracking, and cash flow traceability for small-format retail.
+<p align="center">
+  <img src="docs/screenshots/pos.png" alt="The sell screen: a cart with scanned items, the total and the payment buttons" width="800">
+</p>
 
-## 2. Key Architecture Decisions
+## What it does
 
-### Backend Architecture (Idiomatic Go)
+**At the till (cashier)**
+- Scan-first sell screen: the search box always has focus, so scan, scan, Enter, type the cash handed over, Enter. Shows the change.
+- Mixed payments (cash, debit, credit, transfer, QR, on account) and an optional rounding of the cash part to a multiple of $10, $50, $100, $500 or $1,000.
+- Items sold by unit, by weight (kg, 3 decimals) or at an open price, plus combos ("pack of 20" drawing stock from the loose units).
+- Non-fiscal 80 mm receipt, printed from the browser.
+- Open the register with a float, then a blind close: the cashier counts first and the system shows the difference afterwards.
+- Sales on account to a customer, and collecting those debts later.
 
-Backend is organized within the `backend/` module using an idiomatic, layered Go layout:
+**Back office (stock clerk)**
+- Catalog with several barcodes per product, categories with their VAT rate, brands and suppliers.
+- Purchase reception: stock in by batch with expiry date, new costs recalculate the average cost and suggest a sale price.
+- Stock counts by shelf sector, from the phone or by importing a CSV, with a review step before anything is adjusted.
+- Known exits (own use, breakage, expired goods) with a reason.
 
-- **`cmd/api/`**: Application entry point (`main.go`).
-- **`internal/model/`**: Struct definitions (domain models and DTOs JSON).
-- **`internal/store/`**: Persistence layer (native SQL with PostgreSQL / `pgx`).
-- **`internal/service/`**: Core business rules and domain logic.
-- **`internal/transport/`**: HTTP transport layer (handlers, routing, and the login middleware: sessions stored in PostgreSQL, see F-13)
+**Management (admin)**
+- Prices and costs history, products without a price, combo recipes.
+- Reports: sales by period and payment method, cash and margin, restock list, expiring soon, debtors, cash rounding, items sold without stock or without being registered.
+- Stock page valued at cost and at sale price.
+- Returns of any past sale (partial or full, back to the shelf or as shrinkage) and voids within the open session.
+- Users with three roles, an audit trail of who did what, and a *startup mode* for the first weeks, when the shop sells before the initial count is finished.
+- Spanish and English UI.
 
-## Technical Decisions
-- **`Encapsulation`**: The `internal/` directory is strictly leveraged to prevent unauthorized external imports.
-- **`Dependency Injection (DI)`**: Dependency flow is strictly unidirectional: `transport` → `service` → `store` → `DB`.
-### Architecture & Evolution
+<table>
+  <tr>
+    <td><img src="docs/screenshots/cash-close.png" alt="Closing the register: counted cash against expected, with the difference"></td>
+    <td><img src="docs/screenshots/stock.png" alt="The stock page, valued at cost and at sale price"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/sales-report.png" alt="Sales report by day and payment method"></td>
+    <td><img src="docs/screenshots/count-review.png" alt="Reviewing a stock count before confirming it"></td>
+  </tr>
+</table>
 
-- **Master tables** (brands, taxes, categories, suppliers, etc.): generic `Service[T]` + `ResourceHandler[T]` for CRUD. Each entity has its own store with explicit SQL.
-- **Complex business logic** (products, purchases, sales, inventory): use cases in `internal/usecase/` with their own handlers and stores.
-- **Adding a new master entity**: create the model + store (SQL), then wire it in `main.go` in 2 lines. The service and HTTP handler are already generic.
-- See `docs/architecture.md` for full decision records and protocols.
+## Engineering highlights
 
-## 3. Tech Stack
-...
-## 4. Quick Start 
-...
-## 5. Running on the store network (HTTPS)
+The interesting part is not the screens but making sure the numbers can be trusted:
+
+- **Atomic sales.** A checkout is one transaction: it locks the open register session, then every product and component row **in ascending id order** (so two registers cannot deadlock), checks stock for the whole cart, allocates batches FIFO by expiry, writes the sale, payments and stock movements, and commits. Either all of it happens or none of it does.
+- **Append-only stock ledger.** Every change to stock is a row in `stock_movements`; a database trigger rejects `UPDATE` and `DELETE` on it. The current balance is a cache that must always equal the sum of the ledger, and there are queries that check it.
+- **Snapshots, not references.** A sale line copies the price, the VAT rate and the cost at the moment of sale, so editing a price never rewrites history. Prices and costs are insert-only too.
+- **Money as decimals.** `NUMERIC` in Postgres and decimal types in Go: no floats anywhere near a peso.
+- **Permissions, not roles, in the code.** Routes, menus and buttons ask "can this user void?", and a single table maps roles to permissions. The check runs on the server; hiding a button is only cosmetic.
+- **Tests against a real database.** About 480 Go tests. Store and use-case tests run on PostgreSQL inside a transaction that is rolled back at the end, and template tests compare the exact rendered HTML.
+- **A real catalog.** An import pipeline cleans Argentina's public SEPA price dataset into a catalog of about 65,000 products with EAN-13 barcodes.
+- **Built for a shared network.** HTTPS with a local certificate, sessions stored in Postgres, login throttling, the database bound to localhost only, and nightly backups with a restore test.
+
+## Tech stack
+
+| | |
+|---|---|
+| Backend | Go 1.26, standard library `net/http` router, `database/sql` + `lib/pq`, `shopspring/decimal` |
+| Frontend | Server-rendered `html/template`, [htmx](https://htmx.org), Tailwind CSS v4, a little vanilla JS |
+| Database | PostgreSQL 16 (Docker), migrations with [golang-migrate](https://github.com/golang-migrate/migrate) |
+| Tooling | Make, Docker Compose, systemd timer for backups, Playwright for screenshots |
+
+No JavaScript framework and no build step besides Tailwind: the server returns HTML, and htmx swaps fragments of it.
+
+## Architecture
+
+```
+backend/
+├── cmd/api/            entry point, routes, server, `passwd` subcommand, static files
+└── internal/
+    ├── model/          domain types and validation
+    ├── store/          SQL, one store per table (explicit queries, no ORM)
+    ├── service/        generic CRUD service for master tables
+    ├── usecase/        business flows: sales, purchases, stock counts, costs, customers…
+    ├── transport/      HTTP: auth middleware, permissions, JSON API, and web/ (pages and htmx fragments)
+    └── i18n/           Spanish and English translations
+db/
+├── migrations/         schema, versioned
+└── seed.sql            development data
+```
+
+Dependencies only point inwards: `transport` → `usecase` / `service` → `store` → database. Simple master tables (brands, taxes, suppliers…) share a generic `Service[T]` and `ResourceHandler[T]`; anything with real business rules gets its own use case. The reasoning behind each decision is in [`docs/architecture.md`](docs/architecture.md).
+
+## Running it locally
+
+You need Go 1.26 (see `mise.toml`), Node and npm (for Tailwind), Docker with Compose, [golang-migrate](https://github.com/golang-migrate/migrate) built with Postgres support, and `psql`.
+
+```sh
+cp .env.example .env          # the defaults work for development
+cd backend && npm install && cd ..
+make db-reset                 # create the database, run migrations, load the seed
+make build                    # CSS + backend/bin/elmanpos
+make passwd U=admin           # seed users (admin, cajero, stock) have no password yet
+cd backend && ./bin/elmanpos  # http://localhost:8080
+```
+
+`make help` lists everything else. The main ones:
+
+| Command | What it does |
+|---|---|
+| `make dev` | Start Postgres, build the CSS and run the server |
+| `make test` | Run all tests (they write into the `.env` database, inside rolled-back transactions) |
+| `make check` | Reset the database, build, vet and test |
+| `make psql` | Open a shell on the database |
+| `make db-stop` | Stop Postgres and keep the data (`db-down` deletes it) |
+
+To install migrate: `go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest` (run it outside the repo, and make sure `~/go/bin` is on your `PATH`).
+
+## Deploying at the store
+
 
 The store's network is shared with the household and with guests, so the app must be served over **HTTPS**: otherwise the login password travels unencrypted. The server does it by itself with `TLS_CERT_FILE` and `TLS_KEY_FILE` (both or neither; without them it serves plain HTTP, for development only).
 
@@ -98,5 +177,23 @@ make passwd U=admin    # asks twice, hidden; at least 8 characters
 
 After that, the admin manages everyone on the **Users** page: create users, change a name or role, deactivate (they are out at once) or reactivate, and reset a password. The command is still there for when no admin can log in; both close that user's open sessions. Five failed logins in a row lock a username for 5 minutes. Details in `docs/03-flows-and-transactions.md`, F-13.
 
-## 6. Project Documentation
-...
+
+## Documentation
+
+The design was written down before the code, and kept up to date as it changed:
+
+| Doc | About |
+|---|---|
+| [`01-domain-and-requirements`](docs/01-domain-and-requirements.md) | Scope, roles and the business rules that must never break |
+| [`02-data-model`](docs/02-data-model.md) | Tables, constraints and why they look the way they do |
+| [`03-flows-and-transactions`](docs/03-flows-and-transactions.md) | Every flow (sale, purchase, count, close…) step by step, with its transaction |
+| [`04-manual-sql-testing`](docs/04-manual-sql-testing.md) | SQL scripts that check the schema, the flows and the ledger invariants |
+| [`05-i18n`](docs/05-i18n.md) | How translations work and how to add a language |
+| [`06-catalog-import`](docs/06-catalog-import.md) | Building the catalog from the SEPA dataset |
+| [`architecture`](docs/architecture.md) | Architecture decision records and working protocols |
+
+## Status
+
+The MVP is feature-complete and being tested before it goes into daily use at the store. Deliberately left out for now: AFIP electronic invoicing (receipts are internal only), card terminal integration, multiple stores or registers, and promotions.
+
+Built by [Kevin Omonte](https://github.com/komonte) for my father's store.
